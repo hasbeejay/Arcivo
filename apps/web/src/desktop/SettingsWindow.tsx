@@ -3,6 +3,7 @@ import {
   Check,
   Chrome,
   Folder as FolderIcon,
+  ImagePlus,
   Info,
   Layers,
   LogOut,
@@ -13,6 +14,8 @@ import {
   Star,
   StickyNote,
   Sun,
+  Trash2,
+  Upload,
   UserRound,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -20,12 +23,13 @@ import type { User } from '../types';
 import type { FinderLocation } from './types';
 import { accentPresets, wallpapers, type AccentId, type WallpaperId } from '../hooks/useAppearance';
 
-type SettingsTab = 'account' | 'appearance' | 'sync' | 'about';
+export type SettingsTab = 'account' | 'appearance' | 'sync' | 'about';
 
 interface SettingsWindowProps {
   user: User | null;
   isDark: boolean;
   compact: boolean;
+  initialTab?: SettingsTab;
   counts: { resources: number; folders: number; favorites: number; notes: number };
   onToggleTheme: () => void;
   onLogout: () => void;
@@ -34,8 +38,10 @@ interface SettingsWindowProps {
   onNewSave: () => void;
   accent: AccentId;
   wallpaper: WallpaperId;
+  customWallpaper: string | null;
   onAccentChange: (accent: AccentId) => void;
   onWallpaperChange: (wallpaper: WallpaperId) => void;
+  onCustomWallpaperChange: (dataUrl: string | null) => void;
   onUpdateProfile: (input: { fullName?: string; username?: string; avatarUrl?: string | null }) => Promise<void>;
   onChangePassword: (currentPassword: string | undefined, newPassword: string) => Promise<void>;
 }
@@ -47,7 +53,7 @@ const tabs: { id: SettingsTab; label: string; icon: LucideIcon }[] = [
   { id: 'about', label: 'About Arcivo', icon: Info },
 ];
 
-const wallpaperSwatches: Record<WallpaperId, string> = {
+const wallpaperSwatches: Record<Exclude<WallpaperId, 'custom'>, string> = {
   aurora: 'linear-gradient(130deg, #96b49e, #ffceab 55%, #ff847c)',
   sage: 'linear-gradient(130deg, #d8e8d9, #96b49e)',
   sunset: 'linear-gradient(130deg, #ffceab, #ff847c)',
@@ -69,6 +75,7 @@ export function SettingsWindow({
   user,
   isDark,
   compact,
+  initialTab,
   counts,
   onToggleTheme,
   onLogout,
@@ -77,19 +84,25 @@ export function SettingsWindow({
   onNewSave,
   accent,
   wallpaper,
+  customWallpaper,
   onAccentChange,
   onWallpaperChange,
+  onCustomWallpaperChange,
   onUpdateProfile,
   onChangePassword,
 }: SettingsWindowProps) {
-  const [tab, setTab] = useState<SettingsTab>('account');
+  const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'account');
   const [name, setName] = useState(user?.fullName ?? '');
   const [username, setUsername] = useState(user?.username ?? user?.email.split('@')[0] ?? '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl ?? '');
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileMessage, setProfileMessage] = useState('');
+  const [wallpaperMessage, setWallpaperMessage] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
   useEffect(() => {
     setName(user?.fullName ?? '');
     setUsername(user?.username ?? user?.email.split('@')[0] ?? '');
@@ -153,19 +166,19 @@ export function SettingsWindow({
             <Panel>
               <div className="flex items-center gap-3">
                 <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-tr from-brand-berry-600 to-brand-coral-500 text-base font-bold text-white shadow-lg shadow-brand-berry-600/20">
-                  {user?.avatarUrl ? (
+                  {avatarUrl || user?.avatarUrl ? (
                     <img
-                      src={user.avatarUrl}
-                      alt={user.fullName}
+                      src={avatarUrl || user?.avatarUrl || ''}
+                      alt={user?.fullName ?? 'Profile'}
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    initialsOf(user?.fullName ?? 'Arcivo')
+                    initialsOf(name || user?.fullName || 'Arcivo')
                   )}
                 </span>
                 <div className="min-w-0">
-                  <h3 className="truncate text-sm font-bold text-app-text">{user?.fullName ?? 'Arcivo user'}</h3>
+                  <h3 className="truncate text-sm font-bold text-app-text">{name || user?.fullName || 'Arcivo user'}</h3>
                   <p className="truncate text-[11px] text-app-muted">{user?.email ?? 'Signed in'}</p>
                   <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-brand-sage-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-brand-sage-700 dark:text-brand-sage-300">
                     <Check className="h-2.5 w-2.5" />
@@ -197,18 +210,47 @@ export function SettingsWindow({
                 <label className="grid gap-1 text-[10px] font-semibold text-app-muted">Profile picture URL
                   <input value={avatarUrl} onChange={(event) => setAvatarUrl(event.target.value)} placeholder="https://…" className="rounded-lg border border-app-border/15 bg-app-card/60 px-2.5 py-2 text-[11px] text-app-text outline-none focus:border-app-accent/50" />
                 </label>
-                <label className="flex cursor-pointer items-center gap-2 text-[10px] font-semibold text-app-accent">
-                  <input type="file" accept="image/*" className="max-w-[210px] text-[9px] text-app-muted" onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (!file) return;
-                    if (file.size > 2_000_000) { setProfileMessage('Choose an image smaller than 2 MB'); return; }
-                    const reader = new FileReader();
-                    reader.onload = () => { if (typeof reader.result === 'string') setAvatarUrl(reader.result); };
-                    reader.readAsDataURL(file);
-                  }} />
-                  Upload a profile picture (max 2 MB)
-                </label>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-app-border/15 bg-app-card/60 px-2.5 py-1.5 text-[10px] font-semibold text-app-text transition-colors hover:border-app-accent/40 hover:text-app-accent">
+                    <Upload className="h-3 w-3" />
+                    Upload photo (max 2 MB)
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = '';
+                        if (!file) return;
+                        if (file.size > 2_000_000) {
+                          setProfileMessage('Choose an image smaller than 2 MB');
+                          return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            setAvatarUrl(reader.result);
+                            setProfileMessage('Photo ready — click Save profile to apply');
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                  {avatarUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvatarUrl('');
+                        setProfileMessage('Photo cleared — click Save profile to apply');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-app-border/15 px-2 py-1.5 text-[10px] font-semibold text-app-muted transition-colors hover:border-brand-berry-500/30 hover:text-brand-berry-600 dark:hover:text-brand-coral-300">
+                      <Trash2 className="h-3 w-3" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 pt-1">
                   <button type="button" disabled={profileBusy || name.trim().length < 2} onClick={() => void saveProfile()} className="rounded-lg bg-app-accent px-2.5 py-1.5 text-[10.5px] font-semibold text-white disabled:opacity-50">{profileBusy ? 'Saving…' : 'Save profile'}</button>
                   {profileMessage && <span role="status" className="text-[10px] text-app-muted">{profileMessage}</span>}
                 </div>
@@ -299,7 +341,94 @@ export function SettingsWindow({
             <Panel>
               <SectionTitle icon={Palette} title="Desktop wallpaper" />
               <div className="mt-2 grid grid-cols-2 gap-2">
-                {wallpapers.map((item) => <button key={item.id} type="button" aria-pressed={wallpaper === item.id} onClick={() => onWallpaperChange(item.id)} className={`rounded-xl border p-2 text-left ${wallpaper === item.id ? 'border-app-accent/50 bg-app-accent/10' : 'border-app-border/10 bg-app-card/40'}`}><span className="mb-1.5 block h-8 rounded-lg" style={{ background: wallpaperSwatches[item.id] }} /><span className="block text-[10px] font-semibold text-app-text">{item.name}</span><span className="block text-[9px] text-app-subtle">{item.description}</span></button>)}
+                {wallpapers.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={wallpaper === item.id}
+                    onClick={() => onWallpaperChange(item.id)}
+                    className={`rounded-xl border p-2 text-left transition-colors ${
+                      wallpaper === item.id
+                        ? 'border-app-accent/50 bg-app-accent/10'
+                        : 'border-app-border/10 bg-app-card/40 hover:border-app-border/25'
+                    }`}>
+                    <span
+                      className="mb-1.5 block h-8 rounded-lg"
+                      style={{ background: wallpaperSwatches[item.id as Exclude<WallpaperId, 'custom'>] }}
+                    />
+                    <span className="block text-[10px] font-semibold text-app-text">{item.name}</span>
+                    <span className="block text-[9px] text-app-subtle">{item.description}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-3 border-t border-app-border/10 pt-3">
+                <p className="text-[10px] font-semibold text-app-muted">Custom wallpaper image</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {customWallpaper && (
+                    <button
+                      type="button"
+                      aria-pressed={wallpaper === 'custom'}
+                      onClick={() => onWallpaperChange('custom')}
+                      className={`group relative h-12 w-20 overflow-hidden rounded-lg border transition-all ${
+                        wallpaper === 'custom'
+                          ? 'border-app-accent ring-2 ring-app-accent/30'
+                          : 'border-app-border/15 opacity-80 hover:opacity-100'
+                      }`}>
+                      <img src={customWallpaper} alt="Custom wallpaper" className="h-full w-full object-cover" />
+                      {wallpaper === 'custom' && (
+                        <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-app-accent text-white shadow">
+                          <Check className="h-2.5 w-2.5" />
+                        </span>
+                      )}
+                    </button>
+                  )}
+
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-app-border/25 bg-app-panel/40 px-3 py-2 text-[10.5px] font-semibold text-app-text transition-colors hover:border-app-accent/50 hover:text-app-accent">
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    {customWallpaper ? 'Change image' : 'Upload wallpaper (max 4 MB)'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = '';
+                        if (!file) return;
+                        if (file.size > 4_000_000) {
+                          setWallpaperMessage('Choose an image smaller than 4 MB');
+                          return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            onCustomWallpaperChange(reader.result);
+                            setWallpaperMessage('Custom wallpaper applied');
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+
+                  {customWallpaper && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onCustomWallpaperChange(null);
+                        setWallpaperMessage('Custom wallpaper removed');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-app-border/15 px-2.5 py-2 text-[10px] font-semibold text-app-muted transition-colors hover:border-brand-berry-500/30 hover:text-brand-berry-600 dark:hover:text-brand-coral-300">
+                      <Trash2 className="h-3 w-3" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+                {wallpaperMessage && (
+                  <p role="status" className="mt-1.5 text-[10px] text-app-muted">
+                    {wallpaperMessage}
+                  </p>
+                )}
               </div>
             </Panel>
 

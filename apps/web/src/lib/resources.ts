@@ -170,3 +170,23 @@ export async function createFolder(input: CreateFolderInput): Promise<WorkspaceF
 
   return toFolder(data);
 }
+
+export interface UpdateFolderInput {
+  name?: string;
+  description?: string;
+  color?: string;
+}
+
+export async function updateFolder(id: string, input: UpdateFolderInput): Promise<WorkspaceFolder> {
+  const { data } = await api.patch<ApiFolder>(`/folders/${id}`, {
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.description !== undefined ? { description: input.description } : {}),
+    ...(input.color !== undefined ? { color: input.color } : {}),
+  });
+
+  return toFolder(data);
+}
+
+export async function deleteFolder(id: string): Promise<void> {
+  await api.delete(`/folders/${id}`);
+}

@@ -49,6 +49,7 @@ interface FinderProps {
   onNewSave: (folderId?: string) => void;
   onCreateFolder: (name: string) => Promise<void>;
   onMoveResource: (resourceId: string, folderId: string) => void;
+  onFolderContextMenu?: (folder: WorkspaceFolder, event: React.MouseEvent) => void;
 }
 
 interface SmartItem {
@@ -156,6 +157,7 @@ export function Finder({
   onNewSave,
   onCreateFolder,
   onMoveResource,
+  onFolderContextMenu,
 }: FinderProps) {
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'grid' | 'list'>('grid');
@@ -341,6 +343,14 @@ export function Finder({
                 const resourceId = event.dataTransfer.getData('text/arcivo-resource') || event.dataTransfer.getData('text/plain');
                 if (resourceId) onMoveResource(resourceId, folder.id);
               }}
+              onContextMenu={
+                onFolderContextMenu
+                  ? (event) => {
+                      event.preventDefault();
+                      onFolderContextMenu(folder, event);
+                    }
+                  : undefined
+              }
               dropActive={dropFolderId === folder.id}
             />
           ))}
@@ -399,6 +409,7 @@ export function Finder({
           icon: item.icon,
           active: sameLocation(location, { type: 'smart', id: item.id }),
           go: () => onNavigate({ type: 'smart', id: item.id }),
+          context: undefined,
         })),
         ...folders.map((folder) => ({
           key: `folder-${folder.id}`,
@@ -406,6 +417,12 @@ export function Finder({
           icon: FolderIcon,
           active: sameLocation(location, { type: 'folder', id: folder.id }),
           go: () => onNavigate({ type: 'folder', id: folder.id }),
+          context: onFolderContextMenu
+            ? (event: React.MouseEvent) => {
+                event.preventDefault();
+                onFolderContextMenu(folder, event);
+              }
+            : undefined,
         })),
       ].map((item) => {
         const Icon = item.icon;
@@ -414,6 +431,7 @@ export function Finder({
             key={item.key}
             type="button"
             onClick={item.go}
+            onContextMenu={item.context}
             className={`flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
               item.active
                 ? 'border-app-accent/30 bg-app-accent/15 text-app-accent'
@@ -696,6 +714,7 @@ function SidebarRow({
   onDragOver,
   onDragLeave,
   onDrop,
+  onContextMenu,
   dropActive = false,
 }: {
   active: boolean;
@@ -708,6 +727,7 @@ function SidebarRow({
   onDragOver?: React.DragEventHandler<HTMLButtonElement>;
   onDragLeave?: React.DragEventHandler<HTMLButtonElement>;
   onDrop?: React.DragEventHandler<HTMLButtonElement>;
+  onContextMenu?: React.MouseEventHandler<HTMLButtonElement>;
   dropActive?: boolean;
 }) {
   return (
@@ -717,6 +737,7 @@ function SidebarRow({
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
+      onContextMenu={onContextMenu}
       style={color ? ({ '--row-color': color } as CSSProperties) : undefined}
       className={`flex w-full items-center gap-2 rounded-lg px-2 py-[5px] text-left text-[11.5px] font-medium transition-colors ${
         dropActive ? 'bg-app-accent/20 ring-1 ring-app-accent/50 text-app-accent' :

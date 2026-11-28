@@ -1,6 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertCircle, CheckCircle2, Sparkles, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowDownAZ,
+  CheckCircle2,
+  Folder as FolderIcon,
+  Image as ImageIcon,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useAuthStore } from '../store/auth';
 import { useTheme } from '../hooks/useTheme';
 import { useAppearance } from '../hooks/useAppearance';
@@ -15,7 +27,9 @@ import { apiErrorMessage } from '../lib/api';
 import {
   createFolder as createFolderRequest,
   createResource,
+  deleteFolder as deleteFolderRequest,
   fetchWorkspace,
+  updateFolder as updateFolderRequest,
   updateResource,
 } from '../lib/resources';
 import { COMPACT_BREAKPOINT, isCompactViewport, useWindows } from './useWindows';
@@ -27,6 +41,7 @@ import { DesktopIcons } from './DesktopIcons';
 import { Spotlight } from './Spotlight';
 import { SettingsWindow } from './SettingsWindow';
 import { NotesWindow } from './NotesWindow';
+import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import type { FinderLocation } from './types';
 
 interface Toast {
@@ -37,7 +52,8 @@ interface Toast {
 
 export default function Desktop() {
   const { isDark, toggleTheme } = useTheme();
-  const { accent, setAccent, wallpaper, setWallpaper } = useAppearance();
+  const { accent, setAccent, wallpaper, setWallpaper, customWallpaper, setCustomWallpaper } =
+    useAppearance();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   const updateProfile = useAuthStore((state) => state.updateProfile);
@@ -54,6 +70,22 @@ export default function Desktop() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
+  const [desktopMenu, setDesktopMenu] = useState<{ x: number; y: number } | null>(null);
+  const [folderMenu, setFolderMenu] = useState<{
+    folder: WorkspaceFolder;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [layoutCommand, setLayoutCommand] = useState<{
+    kind: 'sort' | 'reset';
+    seq: number;
+  } | null>(null);
+  const [folderDialog, setFolderDialog] = useState<{
+    mode: 'rename' | 'delete';
+    folder: WorkspaceFolder;
+  } | null>(null);
+  const [dialogName, setDialogName] = useState('');
+  const [dialogBusy, setDialogBusy] = useState(false);
 
   const toastTimer = useRef<number | null>(null);
   const autoOpened = useRef(false);
@@ -288,6 +320,140 @@ export default function Desktop() {
     }
   };
 
+  const closeMenus = () => {
+    setDesktopMenu(null);
+    setFolderMenu(null);
+  };
+
+  const handleDesktopContextMenu = (event: React.MouseEvent) => {
+    setFolderMenu(null);
+    setDesktopMenu({ x: event.clientX, y: event.clientY });
+  };
+
+  const handleFolderContextMenu = (folder: WorkspaceFolder, event: React.MouseEvent) => {
+    setDesktopMenu(null);
+    setFolderMenu({ folder, x: event.clientX, y: event.clientY });
+  };
+
+  const applyLayoutCommand = (kind: 'sort' | 'reset') => {
+    setLayoutCommand({ kind, seq: Date.now() });
+    notify(
+      kind === 'sort' ? 'Icons arranged' : 'Icon layout reset',
+      kind === 'sort' ? 'Sorted by name, right to left.' : 'Every item is back in its default spot.',
+    );
+  };
+
+  const openFolderDialog = (mode: 'rename' | 'delete', folder: WorkspaceFolder) => {
+    setFolderDialog({ mode, folder });
+    setDialogName(folder.name);
+  };
+
+  const submitFolderDialog = async () => {
+    const dialog = folderDialog;
+    if (!dialog || dialogBusy) return;
+
+    if (dialog.mode === 'rename') {
+      const name = dialogName.trim();
+      if (!name || name === dialog.folder.name) {
+        setFolderDialog(null);
+        return;
+      }
+      setDialogBusy(true);
+      try {
+        const updated = await updateFolderRequest(dialog.folder.id, { name });
+        setFolders((current) =>
+          current.map((item) => (item.id === updated.id ? updated : item)),
+        );
+        notify('Folder renamed', updated.name);
+        setFolderDialog(null);
+      } catch (error) {
+        notify('Could not rename folder', apiErrorMessage(error), 'error');
+      } finally {
+        setDialogBusy(false);
+      }
+      return;
+    }
+
+    setDialogBusy(true);
+    try {
+      await deleteFolderRequest(dialog.folder.id);
+      setFolders((current) => current.filter((item) => item.id !== dialog.folder.id));
+      setResources((current) =>
+        current.map((item) =>
+          item.folderId === dialog.folder.id ? { ...item, folderId: '' } : item,
+        ),
+      );
+      setReloadKey((key) => key + 1);
+      notify('Folder deleted', dialog.folder.name);
+      setFolderDialog(null);
+    } catch (error) {
+      notify('Could not delete folder', apiErrorMessage(error), 'error');
+    } finally {
+      setDialogBusy(false);
+    }
+  };
+
+  const desktopMenuItems: ContextMenuEntry[] = [
+    {
+      id: 'sort-icons',
+      label: 'Arrange icons by name',
+      icon: ArrowDownAZ,
+      onSelect: () => applyLayoutCommand('sort'),
+    },
+    {
+      id: 'reset-icons',
+      label: 'Reset icon positions',
+      icon: RotateCcw,
+      onSelect: () => applyLayoutCommand('reset'),
+    },
+    { type: 'divider' },
+    {
+      id: 'new-folder',
+      label: 'New folder…',
+      icon: Plus,
+      shortcut: '⌘N',
+      onSelect: () => openSave(),
+    },
+    {
+      id: 'sync',
+      label: 'Sync archive',
+      icon: Sparkles,
+      onSelect: () => refresh(),
+    },
+    { type: 'divider' },
+    {
+      id: 'wallpaper',
+      label: 'Wallpaper & accent…',
+      icon: ImageIcon,
+      onSelect: () => openSettings(),
+    },
+  ];
+
+  const folderMenuItems: ContextMenuEntry[] = folderMenu
+    ? [
+        {
+          id: 'open-folder',
+          label: 'Open folder',
+          icon: FolderIcon,
+          onSelect: () => newFinderWindow({ type: 'folder', id: folderMenu.folder.id }),
+        },
+        { type: 'divider' },
+        {
+          id: 'rename-folder',
+          label: 'Rename…',
+          icon: Pencil,
+          onSelect: () => openFolderDialog('rename', folderMenu.folder),
+        },
+        {
+          id: 'delete-folder',
+          label: 'Delete folder',
+          icon: Trash2,
+          danger: true,
+          onSelect: () => openFolderDialog('delete', folderMenu.folder),
+        },
+      ]
+    : [];
+
   const refresh = () => {
     setReloadKey((key) => key + 1);
     notify('Syncing archive', 'Pulling the latest from your Chrome extension.');
@@ -306,6 +472,16 @@ export default function Desktop() {
       <div
         aria-hidden="true"
         data-wallpaper={wallpaper}
+        style={
+          wallpaper === 'custom' && customWallpaper
+            ? {
+                backgroundImage: `url(${customWallpaper})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+                backgroundRepeat: 'no-repeat',
+              }
+            : undefined
+        }
         className="desktop-wallpaper pointer-events-none absolute inset-0">
         <span className="desktop-orb desktop-orb-sage" />
         <span className="desktop-orb desktop-orb-cream" />
@@ -339,9 +515,12 @@ export default function Desktop() {
           folders={folders}
           counts={counts}
           folderCounts={folderCounts}
+          layoutCommand={layoutCommand}
           onOpenFinder={openNewFinder}
           onOpenNotes={openNotes}
           onMoveResource={(resourceId, folderId) => void handleMoveResource(resourceId, folderId)}
+          onDesktopContextMenu={handleDesktopContextMenu}
+          onFolderContextMenu={handleFolderContextMenu}
         />
       )}
 
@@ -375,6 +554,7 @@ export default function Desktop() {
                   onNewSave={openSave}
                   onCreateFolder={handleCreateFolder}
                   onMoveResource={handleMoveResource}
+                  onFolderContextMenu={handleFolderContextMenu}
                 />
               ) : item.app === 'notes' ? (
                 <NotesWindow
@@ -389,6 +569,7 @@ export default function Desktop() {
                   compact={compact}
                   accent={accent}
                   wallpaper={wallpaper}
+                  customWallpaper={customWallpaper}
                   counts={{
                     resources: counts.all,
                     folders: counts.folders,
@@ -397,6 +578,7 @@ export default function Desktop() {
                   }}
                   onAccentChange={setAccent}
                   onWallpaperChange={setWallpaper}
+                  onCustomWallpaperChange={setCustomWallpaper}
                   onUpdateProfile={updateProfile}
                   onChangePassword={changePassword}
                   onToggleTheme={toggleTheme}
@@ -436,6 +618,113 @@ export default function Desktop() {
         onSettings={() => openSettings()}
         onToggleTheme={toggleTheme}
       />
+
+      {desktopMenu && (
+        <ContextMenu
+          x={desktopMenu.x}
+          y={desktopMenu.y}
+          items={desktopMenuItems}
+          onClose={closeMenus}
+        />
+      )}
+
+      {folderMenu && (
+        <ContextMenu
+          x={folderMenu.x}
+          y={folderMenu.y}
+          items={folderMenuItems}
+          onClose={closeMenus}
+        />
+      )}
+
+      <AnimatePresence>
+        {folderDialog && (
+          <motion.div
+            key="folder-dialog"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            className="pointer-events-auto absolute inset-0 z-[110] flex items-center justify-center bg-app-ink/30 p-4 backdrop-blur-[2px]"
+            onPointerDown={(event) => {
+              if (event.target === event.currentTarget && !dialogBusy) setFolderDialog(null);
+            }}>
+            <motion.form
+              initial={{ scale: 0.96, y: 10 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.97, y: 6 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submitFolderDialog();
+              }}
+              className="w-[min(360px,calc(100vw-32px))] rounded-2xl border border-app-border/15 bg-app-panel p-4 shadow-2xl">
+              <div className="flex items-start gap-2.5">
+                <span
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                    folderDialog.mode === 'delete'
+                      ? 'bg-brand-berry-500/15 text-brand-berry-600 dark:text-brand-coral-300'
+                      : 'bg-app-accent/15 text-app-accent'
+                  }`}>
+                  {folderDialog.mode === 'delete' ? (
+                    <Trash2 className="h-4 w-4" />
+                  ) : (
+                    <Pencil className="h-4 w-4" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-[13px] font-bold text-app-text">
+                    {folderDialog.mode === 'delete' ? 'Delete this folder?' : 'Rename folder'}
+                  </h3>
+                  <p className="mt-0.5 text-[10.5px] leading-relaxed text-app-muted">
+                    {folderDialog.mode === 'delete'
+                      ? `“${folderDialog.folder.name}” will be removed. Saves inside it stay in your archive.`
+                      : 'Give this folder a name that fits what you keep in it.'}
+                  </p>
+                </div>
+              </div>
+
+              {folderDialog.mode === 'rename' && (
+                <input
+                  autoFocus
+                  value={dialogName}
+                  onChange={(event) => setDialogName(event.target.value)}
+                  maxLength={60}
+                  aria-label="Folder name"
+                  className="mt-3 w-full rounded-lg border border-app-border/15 bg-app-card/70 px-2.5 py-2 text-[11.5px] font-medium text-app-text outline-none focus:border-app-accent/50"
+                />
+              )}
+
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={dialogBusy}
+                  onClick={() => setFolderDialog(null)}
+                  className="rounded-lg border border-app-border/15 px-2.5 py-1.5 text-[11px] font-semibold text-app-muted transition-colors hover:bg-app-hover/5 disabled:opacity-50">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    dialogBusy ||
+                    (folderDialog.mode === 'rename' && dialogName.trim().length === 0)
+                  }
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-white transition-transform disabled:opacity-50 ${
+                    folderDialog.mode === 'delete'
+                      ? 'bg-brand-berry-500 hover:-translate-y-0.5'
+                      : 'bg-app-accent hover:-translate-y-0.5'
+                  }`}>
+                  {dialogBusy
+                    ? 'Working…'
+                    : folderDialog.mode === 'delete'
+                      ? 'Delete'
+                      : 'Save name'}
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <ResourceDrawer
         resource={activeResource}

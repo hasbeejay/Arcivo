@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service.js';
 import { CreateFolderDto } from './dto/create-folder.dto.js';
+import { UpdateFolderDto } from './dto/update-folder.dto.js';
 
 type FolderWithCount = Prisma.FolderGetPayload<{
   include: { _count: { select: { resources: true } } };
@@ -47,5 +48,30 @@ export class FoldersService {
     });
 
     return toFolderResponse(folder);
+  }
+
+  async update(userId: string, id: string, dto: UpdateFolderDto) {
+    const existing = await this.prisma.folder.findFirst({ where: { id, userId } });
+    if (!existing) throw new NotFoundException('Folder not found');
+
+    const updated = await this.prisma.folder.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.color !== undefined ? { color: dto.color } : {}),
+        ...(dto.description !== undefined ? { description: dto.description.trim() || null } : {}),
+      },
+      include: { _count: { select: { resources: true } } },
+    });
+
+    return toFolderResponse(updated);
+  }
+
+  async remove(userId: string, id: string) {
+    const existing = await this.prisma.folder.findFirst({ where: { id, userId } });
+    if (!existing) throw new NotFoundException('Folder not found');
+
+    await this.prisma.folder.delete({ where: { id } });
+    return { deleted: true, id };
   }
 }

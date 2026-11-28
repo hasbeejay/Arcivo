@@ -14,9 +14,12 @@ interface DesktopIconsProps {
   folders: WorkspaceFolder[];
   counts: { all: number; liked: number; recent: number; notes: number };
   folderCounts: Record<string, number>;
+  layoutCommand?: { kind: 'sort' | 'reset'; seq: number } | null;
   onOpenFinder: (location: FinderLocation) => void;
   onOpenNotes: () => void;
   onMoveResource: (resourceId: string, folderId: string) => void;
+  onDesktopContextMenu: (event: React.MouseEvent) => void;
+  onFolderContextMenu: (folder: WorkspaceFolder, event: React.MouseEvent) => void;
 }
 
 interface DesktopItem {
@@ -66,9 +69,12 @@ export function DesktopIcons({
   folders,
   counts,
   folderCounts,
+  layoutCommand,
   onOpenFinder,
   onOpenNotes,
   onMoveResource,
+  onDesktopContextMenu,
+  onFolderContextMenu,
 }: DesktopIconsProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -157,6 +163,38 @@ export function DesktopIcons({
       if (frameRef.current) cancelAnimationFrame(frameRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!layoutCommand) return;
+    if (layoutCommand.kind === 'reset') {
+      setPositions({});
+      try {
+        localStorage.removeItem(POSITION_KEY);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    if (layoutCommand.kind === 'sort') {
+      const rows = Math.max(1, Math.floor((size.height - 4) / ITEM_HEIGHT));
+      const sorted = [...visibleItems].sort((a, b) => a.label.localeCompare(b.label));
+      const next: Record<string, Position> = {};
+      sorted.forEach((item, index) => {
+        const column = Math.floor(index / rows);
+        const row = index % rows;
+        next[item.id] = {
+          x: Math.max(0, size.width - (column + 1) * COLUMN_STEP - 4),
+          y: row * ITEM_HEIGHT,
+        };
+      });
+      setPositions(next);
+      try {
+        localStorage.setItem(POSITION_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+    }
+  }, [layoutCommand, size.height, size.width, visibleItems]);
 
   const defaultPositions = useMemo(() => {
     const rows = Math.max(1, Math.floor((size.height - 4) / ITEM_HEIGHT));
@@ -281,11 +319,19 @@ export function DesktopIcons({
       onClick={(event) => {
         if (event.target === event.currentTarget) setSelected(null);
       }}
+      onContextMenu={(event) => {
+        if (event.target === event.currentTarget) {
+          onDesktopContextMenu(event);
+        }
+      }}
       className="absolute inset-x-3 bottom-[104px] top-[42px] z-[5] hidden md:block">
       {visibleItems.map((item, index) => {
         const Icon = item.icon;
         const active = selected === item.id;
         const position = positionFor(item, index);
+        const folderMatch = item.id.startsWith('folder-')
+          ? folders.find((f) => `folder-${f.id}` === item.id)
+          : undefined;
         return (
           <button
             key={item.id}
@@ -293,6 +339,16 @@ export function DesktopIcons({
             onPointerDown={(event) => beginDrag(event, item, position)}
             onDoubleClick={() => {
               if (!suppressClickRef.current) item.open();
+            }}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setSelected(item.id);
+              if (folderMatch) {
+                onFolderContextMenu(folderMatch, event);
+              } else {
+                onDesktopContextMenu(event);
+              }
             }}
             onDragOver={item.id.startsWith('folder-') ? (event) => {
               event.preventDefault();

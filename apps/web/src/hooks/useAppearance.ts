@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 export type AccentId = 'raspberry' | 'sage' | 'caramel' | 'coral' | 'teal' | 'ink';
-export type WallpaperId = 'aurora' | 'sage' | 'sunset' | 'dusk' | 'rose' | 'paper';
+export type WallpaperId = 'aurora' | 'sage' | 'sunset' | 'dusk' | 'rose' | 'paper' | 'custom';
 
 interface AccentTone {
   accent: string;
@@ -73,6 +73,7 @@ export const wallpapers: { id: WallpaperId; name: string; description: string }[
 
 const ACCENT_KEY = 'arcivo-accent';
 const WALLPAPER_KEY = 'arcivo-wallpaper';
+const CUSTOM_WALLPAPER_KEY = 'arcivo-custom-wallpaper';
 
 function readAccent(): AccentId {
   if (typeof localStorage === 'undefined') return 'raspberry';
@@ -80,9 +81,19 @@ function readAccent(): AccentId {
   return accentPresets.some((preset) => preset.id === stored) ? (stored as AccentId) : 'raspberry';
 }
 
+function readCustomWallpaper(): string | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    return localStorage.getItem(CUSTOM_WALLPAPER_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
 function readWallpaper(): WallpaperId {
   if (typeof localStorage === 'undefined') return 'aurora';
   const stored = localStorage.getItem(WALLPAPER_KEY);
+  if (stored === 'custom' && readCustomWallpaper()) return 'custom';
   return wallpapers.some((wallpaper) => wallpaper.id === stored)
     ? (stored as WallpaperId)
     : 'aurora';
@@ -91,6 +102,7 @@ function readWallpaper(): WallpaperId {
 export function useAppearance() {
   const [accent, setAccentState] = useState<AccentId>(readAccent);
   const [wallpaper, setWallpaperState] = useState<WallpaperId>(readWallpaper);
+  const [customWallpaper, setCustomWallpaperState] = useState<string | null>(readCustomWallpaper);
   const [isDark, setIsDark] = useState(
     () => typeof document !== 'undefined' && document.documentElement.classList.contains('dark'),
   );
@@ -124,6 +136,23 @@ export function useAppearance() {
 
   const setAccent = useCallback((next: AccentId) => setAccentState(next), []);
   const setWallpaper = useCallback((next: WallpaperId) => setWallpaperState(next), []);
+  const setCustomWallpaper = useCallback((dataUrl: string | null) => {
+    try {
+      if (dataUrl) {
+        localStorage.setItem(CUSTOM_WALLPAPER_KEY, dataUrl);
+        setCustomWallpaperState(dataUrl);
+        setWallpaperState('custom');
+      } else {
+        localStorage.removeItem(CUSTOM_WALLPAPER_KEY);
+        setCustomWallpaperState(null);
+        setWallpaperState((curr) => (curr === 'custom' ? 'aurora' : curr));
+      }
+    } catch {
+      // Storage quota exceeded; keep in-memory state if possible.
+      setCustomWallpaperState(dataUrl);
+      if (dataUrl) setWallpaperState('custom');
+    }
+  }, []);
 
-  return { accent, setAccent, wallpaper, setWallpaper };
+  return { accent, setAccent, wallpaper, setWallpaper, customWallpaper, setCustomWallpaper };
 }
