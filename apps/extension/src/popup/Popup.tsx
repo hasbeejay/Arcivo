@@ -46,7 +46,7 @@ export default function Popup() {
   const [foldersLoading, setFoldersLoading] = useState(false);
   const [foldersError, setFoldersError] = useState<string | null>(null);
   const [selectedFolder, setSelectedFolder] = useState('');
-  const [tags, setTags] = useState('development, research');
+  const [tags, setTags] = useState('');
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
@@ -312,7 +312,7 @@ export default function Popup() {
       <div className="space-y-1.5">
         <label className="flex items-center gap-1.5 text-[11px] font-medium text-brand-ink-200">
           <Tag className="h-3.5 w-3.5 text-brand-coral-400" />
-          Tags (comma separated)
+          Tags (optional, comma separated)
         </label>
         <input
           type="text"
