@@ -1,4 +1,5 @@
 import { ResourceType } from '@prisma/client';
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -8,7 +9,9 @@ import {
   IsUrl,
   IsUUID,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
+import { PageMetadataDto } from './page-metadata.dto.js';
 
 export class CreateResourceDto {
   @IsUrl({ require_protocol: true, require_tld: false, protocols: ['http', 'https'] })
@@ -44,4 +47,9 @@ export class CreateResourceDto {
   @IsString()
   @MaxLength(2000)
   note?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PageMetadataDto)
+  pageMetadata?: PageMetadataDto;
 }

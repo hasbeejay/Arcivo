@@ -14,6 +14,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthRequestUser } from '../auth/interfaces/jwt-payload.interface.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { CreateResourceDto } from './dto/create-resource.dto.js';
+import { PreviewResourceDto } from './dto/preview-resource.dto.js';
 import { QueryResourcesDto } from './dto/query-resources.dto.js';
 import { UpdateResourceDto } from './dto/update-resource.dto.js';
 import { ResourcesService } from './resources.service.js';
@@ -28,9 +29,21 @@ export class ResourcesController {
     return this.resourcesService.list(user.id, query);
   }
 
+  @Post('preview')
+  @HttpCode(200)
+  preview(@Body() dto: PreviewResourceDto) {
+    return this.resourcesService.preview(dto);
+  }
+
   @Post()
   create(@CurrentUser() user: AuthRequestUser, @Body() dto: CreateResourceDto) {
     return this.resourcesService.create(user.id, dto);
+  }
+
+  @Post(':id/refresh-metadata')
+  @HttpCode(200)
+  refreshMetadata(@CurrentUser() user: AuthRequestUser, @Param('id') id: string) {
+    return this.resourcesService.refreshMetadata(user.id, id);
   }
 
   @Get(':id')

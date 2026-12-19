@@ -1,8 +1,19 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, ResourceType } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service.js';
-import { ScraperService, type ScrapedMetadata } from '../scraper/scraper.service.js';
+import {
+  buildFallbackMetadata,
+  cleanText,
+  inferResourceTypeFromUrl,
+  isKnownRichProvider,
+  resolveHttpUrl,
+  ScraperService,
+  type PageMetadataHints,
+  type ScrapedMetadata,
+} from '../scraper/scraper.service.js';
 import { CreateResourceDto } from './dto/create-resource.dto.js';
+import { PageMetadataDto } from './dto/page-metadata.dto.js';
+import { PreviewResourceDto } from './dto/preview-resource.dto.js';
 import { QueryResourcesDto } from './dto/query-resources.dto.js';
 import { UpdateResourceDto } from './dto/update-resource.dto.js';
 
@@ -21,6 +32,7 @@ const READING_MINUTES: Record<ResourceType, number> = {
   PAPER: 25,
   CODE: 8,
   THREAD: 5,
+  MUSIC: 3,
   GENERAL: 5,
 };
 
@@ -28,22 +40,27 @@ const SCRAPED_TYPE: Record<ScrapedMetadata['resourceType'], ResourceType> = {
   article: ResourceType.ARTICLE,
   video: ResourceType.VIDEO,
   book: ResourceType.BOOK,
+  paper: ResourceType.PAPER,
   code: ResourceType.CODE,
+  thread: ResourceType.THREAD,
+  music: ResourceType.MUSIC,
   general: ResourceType.GENERAL,
 };
 
+const KIND_BY_SCRAPED: Record<ScrapedMetadata['resourceType'], string> = {
+  article: 'article',
+  video: 'video',
+  book: 'book',
+  paper: 'paper',
+  code: 'code',
+  thread: 'thread',
+  music: 'music',
+  general: 'article',
+};
+
 function deriveResourceType(url: string): ResourceType {
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    if (/(youtube|youtu\.be|vimeo)/.test(host)) return ResourceType.VIDEO;
-    if (/(arxiv|doi\.org|acm\.org|ieee)/.test(host)) return ResourceType.PAPER;
-    if (/(github|gitlab)/.test(host)) return ResourceType.CODE;
-    if (/(reddit|news\.ycombinator|x\.com|twitter)/.test(host)) return ResourceType.THREAD;
-    if (/(goodreads|books)/.test(host)) return ResourceType.BOOK;
-    return ResourceType.ARTICLE;
-  } catch {
-    return ResourceType.ARTICLE;
-  }
+  const inferred = inferResourceTypeFromUrl(url);
+  return SCRAPED_TYPE[inferred];
 }
 
 function titleFromUrl(url: string): string {
@@ -239,34 +256,171 @@ export class ResourcesService {
     return this.toResponse(resource);
   }
 
+  async preview(dto: PreviewResourceDto) {
+    const url = dto.url.trim();
+    const meta = await this.resolveMetadata(url, dto.pageMetadata, { allowNetwork: true });
+    const resourceType = SCRAPED_TYPE[meta.resourceType] ?? ResourceType.GENERAL;
+    return {
+      url,
+      title: cleanText(meta.title, 300),
+      description: cleanText(meta.description, 1200),
+      resourceType,
+      kind: KIND_BY_SCRAPED[meta.resourceType] ?? 'article',
+      thumbnailUrl: meta.thumbnailUrl ?? null,
+      faviconUrl: meta.faviconUrl ?? null,
+      siteName: meta.siteName ?? null,
+      author: meta.author ?? null,
+      durationMinutes: meta.durationMinutes ?? null,
+      readingMinutes: meta.durationMinutes ?? READING_MINUTES[resourceType],
+      source: meta.source,
+    };
+  }
+
+  private normalizeHints(raw?: PageMetadataDto | PageMetadataHints): PageMetadataHints | undefined {
+    if (!raw) return undefined;
+    const hints: PageMetadataHints = {};
+    if (raw.title?.trim()) hints.title = cleanText(raw.title, 300);
+    if (raw.description?.trim()) hints.description = cleanText(raw.description, 1200);
+    const thumbnailUrl = resolveHttpUrl(raw.thumbnailUrl);
+    if (thumbnailUrl) hints.thumbnailUrl = thumbnailUrl;
+    const faviconUrl = resolveHttpUrl(raw.faviconUrl);
+    if (faviconUrl) hints.faviconUrl = faviconUrl;
+    if (raw.siteName?.trim()) hints.siteName = cleanText(raw.siteName, 120);
+    if (raw.author?.trim()) hints.author = cleanText(raw.author, 160);
+    return Object.keys(hints).length > 0 ? hints : undefined;
+  }
+
+  private metadataFromHints(url: string, hints: PageMetadataHints): ScrapedMetadata {
+    const inferred = inferResourceTypeFromUrl(url);
+    const meta = buildFallbackMetadata(url, {
+      title: hints.title,
+      description: hints.description,
+      thumbnailUrl: hints.thumbnailUrl,
+      faviconUrl: hints.faviconUrl,
+      siteName: hints.siteName,
+      author: hints.author,
+      source: 'page',
+    });
+    if (meta.resourceType === 'general' && inferred === 'article') meta.resourceType = 'article';
+    return meta;
+  }
+
+  private mergeScrapedWithHints(
+    scraped: ScrapedMetadata,
+    hints?: PageMetadataHints,
+  ): ScrapedMetadata {
+    if (!hints) return scraped;
+    const preferHints = scraped.source === 'fallback';
+    const title = cleanText(
+      (preferHints ? hints.title || scraped.title : scraped.title || hints.title) ?? scraped.title,
+      300,
+    );
+    const description = cleanText(
+      (preferHints ? hints.description || scraped.description : scraped.description || hints.description) ?? '',
+      1200,
+    );
+    const thumbnailUrl = preferHints
+      ? hints.thumbnailUrl || scraped.thumbnailUrl
+      : scraped.thumbnailUrl || hints.thumbnailUrl;
+    const siteName = preferHints
+      ? hints.siteName || scraped.siteName
+      : scraped.siteName || hints.siteName;
+    const author = preferHints ? hints.author || scraped.author : scraped.author || hints.author;
+    return {
+      ...scraped,
+      title: title || scraped.title,
+      description,
+      thumbnailUrl,
+      faviconUrl: scraped.faviconUrl || hints.faviconUrl,
+      siteName,
+      author,
+      source: preferHints && hints.title ? 'page' : scraped.source,
+    };
+  }
+
+  private async resolveMetadata(
+    url: string,
+    rawHints: PageMetadataDto | PageMetadataHints | undefined,
+    options: { allowNetwork: boolean; bypassCache?: boolean },
+  ): Promise<ScrapedMetadata> {
+    const hints = this.normalizeHints(rawHints);
+    const networkAllowed = options.allowNetwork && process.env.NODE_ENV !== 'test';
+    const completeHints = Boolean(hints?.title && (hints.description || hints.thumbnailUrl));
+
+    if (!networkAllowed || (completeHints && !isKnownRichProvider(url))) {
+      return hints ? this.metadataFromHints(url, hints) : buildFallbackMetadata(url);
+    }
+
+    try {
+      const scraped = await this.scraper.scrapeUrl(url, { bypassCache: options.bypassCache });
+      return this.mergeScrapedWithHints(scraped, hints);
+    } catch (error) {
+      this.logger.warn(
+        `Metadata scrape failed for ${url}: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+      return hints ? this.metadataFromHints(url, hints) : buildFallbackMetadata(url);
+    }
+  }
+
+  async refreshMetadata(userId: string, id: string) {
+    const existing = await this.prisma.resource.findFirst({
+      where: { id, userId },
+      include: resourceInclude,
+    });
+    if (!existing) {
+      throw new NotFoundException('Resource not found.');
+    }
+    // Keep automated tests deterministic and offline.
+    if (process.env.NODE_ENV === 'test') {
+      return this.toResponse(existing);
+    }
+
+    let meta: ScrapedMetadata;
+    try {
+      meta = await this.scraper.scrapeUrl(existing.url, { bypassCache: true });
+    } catch (error) {
+      this.logger.warn(
+        `Metadata refresh failed for ${existing.url}: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+      return this.toResponse(existing);
+    }
+    if (meta.source === 'fallback') {
+      return this.toResponse(existing);
+    }
+
+    const resourceType = SCRAPED_TYPE[meta.resourceType] ?? existing.resourceType;
+    const updated = await this.prisma.resource.update({
+      where: { id },
+      data: {
+        title: cleanText(meta.title || existing.title, 300),
+        description: cleanText(meta.description, 1200) || existing.description,
+        thumbnailUrl: meta.thumbnailUrl ?? existing.thumbnailUrl,
+        faviconUrl: meta.faviconUrl ?? existing.faviconUrl,
+        siteName: meta.siteName ?? existing.siteName,
+        author: meta.author ?? existing.author,
+        durationMinutes: meta.durationMinutes ?? existing.durationMinutes,
+        resourceType,
+        readingMinutes:
+          meta.durationMinutes ?? existing.readingMinutes ?? READING_MINUTES[resourceType],
+      },
+      include: resourceInclude,
+    });
+    return this.toResponse(updated);
+  }
+
   async create(userId: string, dto: CreateResourceDto) {
     if (dto.folderId) await this.assertFolder(userId, dto.folderId);
 
     const url = dto.url.trim();
-    let title = dto.title?.trim();
-    let description = dto.description?.trim();
-    let resourceType = dto.resourceType;
-    let thumbnailUrl: string | null = null;
-    let faviconUrl: string | null = null;
-
-    // External metadata enrichment (Open Graph scraper, YouTube Data API,
-    // Open Library and Google Books). Skipped in tests so the suite stays offline.
-    if (process.env.NODE_ENV !== 'test') {
-      try {
-        const meta = await this.scraper.scrapeUrl(url);
-        if (!title && meta.title) title = meta.title;
-        if (!description && meta.description) description = meta.description;
-        thumbnailUrl = meta.thumbnailUrl ?? null;
-        faviconUrl = meta.faviconUrl ?? null;
-        if (!resourceType && meta.resourceType) resourceType = SCRAPED_TYPE[meta.resourceType];
-      } catch (error) {
-        this.logger.warn(
-          `Metadata scrape failed for ${url}: ${error instanceof Error ? error.message : 'unknown error'}`,
-        );
-      }
-    }
-
-    resourceType = resourceType ?? deriveResourceType(url);
+    const meta = await this.resolveMetadata(url, dto.pageMetadata, { allowNetwork: true });
+    let title = dto.title?.trim() || meta.title;
+    let description = dto.description?.trim() || meta.description;
+    let resourceType = dto.resourceType ?? SCRAPED_TYPE[meta.resourceType] ?? deriveResourceType(url);
+    const thumbnailUrl = meta.thumbnailUrl ?? null;
+    const faviconUrl = meta.faviconUrl ?? null;
+    const siteName = meta.siteName ?? null;
+    const author = meta.author ?? null;
+    const durationMinutes = meta.durationMinutes ?? null;
     const note = dto.note?.trim();
 
     const created = await this.prisma.$transaction(async (tx) => {
@@ -274,13 +428,16 @@ export class ResourcesService {
         data: {
           userId,
           url,
-          title: (title || titleFromUrl(url)).slice(0, 300),
-          description: description?.slice(0, 1200) || null,
+          title: cleanText(title || titleFromUrl(url), 300),
+          description: cleanText(description, 1200) || null,
           resourceType,
           folderId: dto.folderId ?? null,
           thumbnailUrl,
           faviconUrl,
-          readingMinutes: READING_MINUTES[resourceType],
+          siteName,
+          author,
+          durationMinutes,
+          readingMinutes: durationMinutes ?? READING_MINUTES[resourceType],
         },
       });
 
@@ -438,7 +595,11 @@ export class ResourcesService {
       hasSnapshot: Boolean(resource.contentSnapshot),
       thumbnailUrl: resource.thumbnailUrl,
       faviconUrl: resource.faviconUrl,
-      readingMinutes: resource.readingMinutes ?? READING_MINUTES[resource.resourceType],
+      siteName: resource.siteName,
+      author: resource.author,
+      durationMinutes: resource.durationMinutes ?? null,
+      readingMinutes:
+        resource.readingMinutes ?? resource.durationMinutes ?? READING_MINUTES[resource.resourceType],
       aiSummary: summary,
       note: note
         ? {

@@ -1,22 +1,155 @@
-// Arcivo Content Script: extracts DOM metadata directly from the webpage
+// Arcivo Content Script: extracts rich DOM metadata directly from the active page.
+
+function metaContent(...names: string[]): string {
+  for (const name of names) {
+    const element =
+      document.querySelector(`meta[property="${name}"]`) ||
+      document.querySelector(`meta[name="${name}"]`) ||
+      document.querySelector(`meta[itemprop="${name}"]`);
+    const content = element?.getAttribute('content')?.trim();
+    if (content) return content;
+  }
+  return '';
+}
+
+function clean(value: unknown): string {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+}
+
+function absoluteUrl(value: string): string {
+  if (!value) return '';
+  try {
+    const resolved = new URL(value, window.location.href);
+    return resolved.protocol === 'http:' || resolved.protocol === 'https:' ? resolved.href : '';
+  } catch {
+    return '';
+  }
+}
+
+function firstText(value: unknown): string {
+  if (typeof value === 'string') return clean(value);
+  if (typeof value === 'number') return String(value);
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const found = firstText(entry);
+      if (found) return found;
+    }
+    return '';
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return firstText(record.name) || firstText(record.headline) || firstText(record.url);
+  }
+  return '';
+}
+
+function firstImage(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const found = firstImage(entry);
+      if (found) return found;
+    }
+    return '';
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return firstImage(record.url) || firstImage(record.contentUrl);
+  }
+  return '';
+}
+
+function extractJsonLd(): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    const scripts = document.querySelectorAll('script[type="application/ld+json"]');
+    const visit = (value: unknown, depth: number) => {
+      if (!value || depth > 6 || typeof value !== 'object') return;
+      if (Array.isArray(value)) {
+        value.forEach((entry) => visit(entry, depth + 1));
+        return;
+      }
+      const record = value as Record<string, unknown>;
+      if (record['@graph']) visit(record['@graph'], depth + 1);
+      const type = Array.isArray(record['@type'])
+        ? record['@type'].join(' ')
+        : typeof record['@type'] === 'string'
+          ? record['@type']
+          : '';
+      if (/videoobject|musicrecording|book|article|newsarticle|blogposting|socialmediaposting|discussionforumposting/i.test(type)) {
+        const title = firstText(record.headline) || firstText(record.name);
+        if (title && !out.title) out.title = title;
+        const description = firstText(record.description);
+        if (description && !out.description) out.description = description;
+        const image = firstImage(record.image);
+        if (image && !out.thumbnailUrl) out.thumbnailUrl = image;
+        const author = firstText(record.author) || firstText(record.creator);
+        if (author && !out.author) out.author = author;
+        const publisher = firstText(record.publisher);
+        if (publisher && !out.siteName) out.siteName = publisher;
+      }
+    };
+    scripts.forEach((script) => {
+      try {
+        if ((script.textContent?.length ?? 0) > 500_000) return;
+        visit(JSON.parse(script.textContent || ''), 0);
+      } catch {
+        // Ignore malformed JSON-LD blocks.
+      }
+    });
+  } catch {
+    // Ignore extraction failures on restricted pages.
+  }
+  return out;
+}
 
 function extractPageMetadata() {
-  const getMeta = (prop: string) => 
-    document.querySelector(`meta[property="${prop}"]`)?.getAttribute('content') ||
-    document.querySelector(`meta[name="${prop}"]`)?.getAttribute('content');
+  const jsonLd = extractJsonLd();
+  const title =
+    metaContent('og:title', 'twitter:title') ||
+    jsonLd.title ||
+    clean(document.title) ||
+    '';
+  const description =
+    metaContent('og:description', 'twitter:description', 'description') ||
+    jsonLd.description ||
+    '';
+  const image =
+    metaContent('og:image:secure_url', 'og:image:url', 'og:image', 'twitter:image', 'twitter:image:src') ||
+    jsonLd.thumbnailUrl ||
+    '';
+  const faviconHref =
+    (document.querySelector('link[rel="icon"]') as HTMLLinkElement | null)?.href ||
+    (document.querySelector('link[rel="shortcut icon"]') as HTMLLinkElement | null)?.href ||
+    (document.querySelector('link[rel="apple-touch-icon"]') as HTMLLinkElement | null)?.href ||
+    '';
+  const siteName =
+    metaContent('og:site_name', 'application-name') ||
+    jsonLd.siteName ||
+    window.location.hostname.replace(/^www\./, '');
+  const author =
+    metaContent('article:author', 'author', 'twitter:creator') ||
+    jsonLd.author ||
+    '';
 
   return {
-    title: getMeta('og:title') || document.title,
-    description: getMeta('og:description') || getMeta('description') || '',
-    image: getMeta('og:image') || '',
-    canonicalUrl: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || window.location.href,
+    title: title.slice(0, 300),
+    description: description.slice(0, 1200),
+    thumbnailUrl: absoluteUrl(image),
+    faviconUrl: absoluteUrl(faviconHref),
+    siteName: siteName.slice(0, 120),
+    author: author.slice(0, 160),
+    url: window.location.href,
   };
 }
 
-// Respond to popup queries
+// Respond to popup queries.
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   if (request.action === 'GET_DOM_METADATA') {
-    sendResponse(extractPageMetadata());
+    try {
+      sendResponse(extractPageMetadata());
+    } catch {
+      sendResponse({});
+    }
   }
 });
-

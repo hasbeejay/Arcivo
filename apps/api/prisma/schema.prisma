@@ -16,6 +16,7 @@ enum ResourceType {
   PAPER
   CODE
   THREAD
+  MUSIC
   GENERAL
 }
 
@@ -68,12 +69,15 @@ model Resource {
   description     String?
   thumbnailUrl    String?       @map("thumbnail_url")
   faviconUrl      String?       @map("favicon_url")
+  siteName        String?       @map("site_name")
+  author          String?
   resourceType    ResourceType  @default(GENERAL) @map("resource_type")
   contentSnapshot String?       @map("content_snapshot") @db.Text
   aiSummary       String?       @map("ai_summary") @db.Text
   isFavorite      Boolean       @default(false) @map("is_favorite")
   isArchived      Boolean       @default(false) @map("is_archived")
   readingMinutes  Int?          @map("reading_minutes")
+  durationMinutes Int?          @map("duration_minutes")
   searchVector    Unsupported("tsvector")? @map("search_vector")
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")

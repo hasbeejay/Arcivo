@@ -34,18 +34,51 @@ export interface ExtensionFolder {
   count: number;
 }
 
-export interface SaveResourceInput {
+export interface PageMetadata {
+  title?: string;
+  description?: string;
+  thumbnailUrl?: string;
+  faviconUrl?: string;
+  siteName?: string;
+  author?: string;
+}
+
+export interface ResourcePreview {
   url: string;
   title: string;
+  description: string;
+  resourceType: string;
+  kind: string;
+  thumbnailUrl: string | null;
+  faviconUrl: string | null;
+  siteName: string | null;
+  author: string | null;
+  durationMinutes: number | null;
+  readingMinutes: number;
+  source: string;
+}
+
+export interface SaveResourceInput {
+  url: string;
+  title?: string;
   folderId?: string;
   tags?: string[];
+  pageMetadata?: PageMetadata;
 }
 
 export interface SavedResource {
   id: string;
   url: string;
   title: string;
+  description?: string | null;
+  resourceType?: string;
   folderId: string | null;
+  thumbnailUrl?: string | null;
+  faviconUrl?: string | null;
+  siteName?: string | null;
+  author?: string | null;
+  durationMinutes?: number | null;
+  readingMinutes?: number;
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -130,6 +163,21 @@ export async function fetchFolders(token: string): Promise<ExtensionFolder[]> {
   });
 }
 
+export async function previewResource(
+  token: string,
+  url: string,
+  pageMetadata?: PageMetadata,
+): Promise<ResourcePreview> {
+  return request<ResourcePreview>('/resources/preview', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      url,
+      ...(pageMetadata ? { pageMetadata } : {}),
+    }),
+  });
+}
+
 export async function saveResource(
   token: string,
   input: SaveResourceInput,
@@ -139,7 +187,8 @@ export async function saveResource(
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({
       url: input.url,
-      title: input.title,
+      ...(input.title ? { title: input.title } : {}),
+      ...(input.pageMetadata ? { pageMetadata: input.pageMetadata } : {}),
       ...(input.folderId ? { folderId: input.folderId } : {}),
       ...(input.tags && input.tags.length > 0 ? { tags: input.tags } : {}),
     }),
