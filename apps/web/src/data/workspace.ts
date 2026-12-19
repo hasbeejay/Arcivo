@@ -25,6 +25,22 @@ export interface WorkspaceNote {
   updatedAt: string;
 }
 
+export interface WorkspaceTag {
+  id: string;
+  name: string;
+  color: string;
+  count: number;
+}
+
+export interface WorkspaceCollection {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  count: number;
+  resourceIds: string[];
+}
+
 export interface WorkspaceResource {
   id: string;
   url: string;
@@ -38,6 +54,8 @@ export interface WorkspaceResource {
   readingMinutes: number;
   hasSnapshot: boolean;
   aiSummary: string[];
+  thumbnailUrl?: string | null;
+  faviconUrl?: string | null;
   note?: WorkspaceNote;
 }
 
@@ -154,7 +172,7 @@ export function readingLabel(minutes: number): string {
   return rest ? `${hours}h ${rest}m` : `${hours}h`;
 }
 
-export type SortMode = 'newest' | 'oldest' | 'title';
+export type SortMode = 'relevance' | 'newest' | 'oldest' | 'title';
 
 export const sortOptions: { value: SortMode; label: string }[] = [
   { value: 'newest', label: 'Newest first' },

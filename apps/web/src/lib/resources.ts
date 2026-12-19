@@ -1,8 +1,11 @@
 import { api } from './api';
 import type {
   ResourceKind,
+  SortMode,
+  WorkspaceCollection,
   WorkspaceFolder,
   WorkspaceResource,
+  WorkspaceTag,
 } from '../data/workspace';
 
 export type ApiResourceType = 'ARTICLE' | 'VIDEO' | 'BOOK' | 'PAPER' | 'CODE' | 'THREAD' | 'GENERAL';
@@ -37,6 +40,27 @@ interface ApiResource {
   readingMinutes: number;
   aiSummary: string[];
   note: ApiNote | null;
+  thumbnailUrl?: string | null;
+  faviconUrl?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface ApiTag {
+  id: string;
+  name: string;
+  color: string;
+  count: number;
+}
+
+interface ApiCollection {
+  id: string;
+  name: string;
+  description: string | null;
+  color: string;
+  icon: string;
+  count: number;
+  items: { id: string }[];
   createdAt: string;
   updatedAt: string;
 }
@@ -69,6 +93,27 @@ function toFolder(folder: ApiFolder): WorkspaceFolder {
   };
 }
 
+function toTag(tag: ApiTag): WorkspaceTag {
+  return {
+    id: tag.id,
+    name: tag.name,
+    color: tag.color,
+    count: tag.count,
+  };
+}
+
+function toCollection(collection: ApiCollection): WorkspaceCollection {
+  const resourceIds = collection.items.map((item) => item.id);
+  return {
+    id: collection.id,
+    name: collection.name,
+    description: collection.description ?? '',
+    color: collection.color,
+    count: collection.count ?? resourceIds.length,
+    resourceIds,
+  };
+}
+
 function toResource(resource: ApiResource): WorkspaceResource {
   return {
     id: resource.id,
@@ -83,6 +128,8 @@ function toResource(resource: ApiResource): WorkspaceResource {
     readingMinutes: resource.readingMinutes,
     hasSnapshot: resource.hasSnapshot,
     aiSummary: resource.aiSummary,
+    thumbnailUrl: resource.thumbnailUrl ?? null,
+    faviconUrl: resource.faviconUrl ?? null,
     note: resource.note ?? undefined,
   };
 }
@@ -90,18 +137,57 @@ function toResource(resource: ApiResource): WorkspaceResource {
 export interface WorkspaceSnapshot {
   folders: WorkspaceFolder[];
   resources: WorkspaceResource[];
+  tags: WorkspaceTag[];
+  collections: WorkspaceCollection[];
 }
 
 export async function fetchWorkspace(): Promise<WorkspaceSnapshot> {
-  const [foldersResponse, resourcesResponse] = await Promise.all([
-    api.get<ApiFolder[]>('/folders'),
-    api.get<ApiResource[]>('/resources'),
-  ]);
+  const [foldersResponse, resourcesResponse, tagsResponse, collectionsResponse] =
+    await Promise.all([
+      api.get<ApiFolder[]>('/folders'),
+      api.get<ApiResource[]>('/resources'),
+      api.get<ApiTag[]>('/tags'),
+      api.get<ApiCollection[]>('/collections'),
+    ]);
 
   return {
     folders: foldersResponse.data.map(toFolder),
     resources: resourcesResponse.data.map(toResource),
+    tags: tagsResponse.data.map(toTag),
+    collections: collectionsResponse.data.map(toCollection),
   };
+}
+
+export async function fetchTags(): Promise<WorkspaceTag[]> {
+  const { data } = await api.get<ApiTag[]>('/tags');
+  return data.map(toTag);
+}
+
+export interface ResourceQueryInput {
+  q?: string;
+  type?: ResourceKind;
+  folderId?: string;
+  favorite?: boolean;
+  tags?: string[];
+  anyTags?: string[];
+  sort?: SortMode;
+  limit?: number;
+}
+
+/** Server-side search, ranking and filtering backed by PostgreSQL indexes. */
+export async function queryResources(input: ResourceQueryInput): Promise<WorkspaceResource[]> {
+  const params: Record<string, string | number> = {};
+  if (input.q?.trim()) params.q = input.q.trim();
+  if (input.type) params.type = typeByKind[input.type];
+  if (input.folderId) params.folderId = input.folderId;
+  if (input.favorite !== undefined) params.favorite = String(input.favorite);
+  if (input.tags?.length) params.tags = input.tags.join(',');
+  if (input.anyTags?.length) params.anyTags = input.anyTags.join(',');
+  if (input.sort) params.sort = input.sort;
+  if (input.limit) params.limit = input.limit;
+
+  const { data } = await api.get<ApiResource[]>('/resources', { params });
+  return data.map(toResource);
 }
 
 export interface CreateResourceInput {
@@ -189,4 +275,93 @@ export async function updateFolder(id: string, input: UpdateFolderInput): Promis
 
 export async function deleteFolder(id: string): Promise<void> {
   await api.delete(`/folders/${id}`);
+}
+
+export interface CreateTagInput {
+  name: string;
+  color?: string;
+}
+
+export async function createTag(input: CreateTagInput): Promise<WorkspaceTag> {
+  const { data } = await api.post<ApiTag>('/tags', input);
+  return toTag(data);
+}
+
+export interface UpdateTagInput {
+  name?: string;
+  color?: string;
+}
+
+export async function updateTag(id: string, input: UpdateTagInput): Promise<WorkspaceTag> {
+  const { data } = await api.patch<ApiTag>(`/tags/${id}`, input);
+  return toTag(data);
+}
+
+export async function deleteTag(id: string): Promise<void> {
+  await api.delete(`/tags/${id}`);
+}
+
+export interface CreateCollectionInput {
+  name: string;
+  description?: string;
+  color?: string;
+  resourceIds?: string[];
+}
+
+export async function createCollection(input: CreateCollectionInput): Promise<WorkspaceCollection> {
+  const { data } = await api.post<ApiCollection>('/collections', {
+    name: input.name,
+    ...(input.description ? { description: input.description } : {}),
+    ...(input.color ? { color: input.color } : {}),
+    ...(input.resourceIds?.length ? { resourceIds: input.resourceIds } : {}),
+  });
+  return toCollection(data);
+}
+
+export interface UpdateCollectionInput {
+  name?: string;
+  description?: string;
+  color?: string;
+}
+
+export async function updateCollection(
+  id: string,
+  input: UpdateCollectionInput,
+): Promise<WorkspaceCollection> {
+  const { data } = await api.patch<ApiCollection>(`/collections/${id}`, input);
+  return toCollection(data);
+}
+
+export async function deleteCollection(id: string): Promise<void> {
+  await api.delete(`/collections/${id}`);
+}
+
+export async function addCollectionItem(
+  collectionId: string,
+  resourceId: string,
+): Promise<WorkspaceCollection> {
+  const { data } = await api.post<ApiCollection>(`/collections/${collectionId}/items`, {
+    resourceId,
+  });
+  return toCollection(data);
+}
+
+export async function removeCollectionItem(
+  collectionId: string,
+  resourceId: string,
+): Promise<WorkspaceCollection> {
+  const { data } = await api.delete<ApiCollection>(
+    `/collections/${collectionId}/items/${resourceId}`,
+  );
+  return toCollection(data);
+}
+
+export async function addFavorite(resourceId: string): Promise<WorkspaceResource> {
+  const { data } = await api.post<ApiResource>(`/favorites/${resourceId}`);
+  return toResource(data);
+}
+
+export async function removeFavorite(resourceId: string): Promise<WorkspaceResource> {
+  const { data } = await api.delete<ApiResource>(`/favorites/${resourceId}`);
+  return toResource(data);
 }

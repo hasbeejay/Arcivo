@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   AlertCircle,
+  Check,
   Clock,
   Folder as FolderIcon,
   FolderPlus,
@@ -11,6 +12,7 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Star,
   StickyNote,
@@ -24,9 +26,12 @@ import {
   timeAgo,
   type ResourceKind,
   type SortMode,
+  type WorkspaceCollection,
   type WorkspaceFolder,
   type WorkspaceResource,
+  type WorkspaceTag,
 } from '../data/workspace';
+import type { ResourceQueryInput } from '../lib/resources';
 import {
   locationTitle,
   sameLocation,
@@ -39,6 +44,8 @@ interface FinderProps {
   navigationKey: number;
   resources: WorkspaceResource[];
   folders: WorkspaceFolder[];
+  tags: WorkspaceTag[];
+  collections: WorkspaceCollection[];
   loading: boolean;
   error: string;
   compact: boolean;
@@ -50,6 +57,11 @@ interface FinderProps {
   onCreateFolder: (name: string) => Promise<void>;
   onMoveResource: (resourceId: string, folderId: string) => void;
   onFolderContextMenu?: (folder: WorkspaceFolder, event: React.MouseEvent) => void;
+  onCreateCollection: (name: string) => Promise<void>;
+  onCollectionContextMenu?: (collection: WorkspaceCollection, event: React.MouseEvent) => void;
+  onDropToCollection: (resourceId: string, collectionId: string) => void;
+  onRemoveFromCollection: (collectionId: string, resourceId: string) => void;
+  onSearchResources: (query: ResourceQueryInput) => Promise<WorkspaceResource[]>;
 }
 
 interface SmartItem {
@@ -57,6 +69,15 @@ interface SmartItem {
   label: string;
   icon: LucideIcon;
 }
+
+interface Filters {
+  type: ResourceKind | '';
+  tags: string[];
+  favorite: boolean;
+  folderId: string;
+}
+
+const emptyFilters: Filters = { type: '', tags: [], favorite: false, folderId: '' };
 
 const smartItems: SmartItem[] = [
   { id: 'all', label: 'All Saves', icon: Layers },
@@ -102,11 +123,16 @@ const viewCopy: Record<SmartView, { subtitle: string; emptyTitle: string; empty:
 function subtitleFor(
   location: FinderLocation,
   folders: WorkspaceFolder[],
+  collections: WorkspaceCollection[],
 ): string {
   if (location.type === 'smart') return viewCopy[location.id].subtitle;
   if (location.type === 'folder') {
     const folder = folders.find((item) => item.id === location.id);
     return folder?.description || 'Everything saved in this folder.';
+  }
+  if (location.type === 'collection') {
+    const collection = collections.find((item) => item.id === location.id);
+    return collection?.description || 'A hand-picked collection of saves.';
   }
   return `Every ${kindMeta[location.id].label.toLowerCase()} you have archived.`;
 }
@@ -114,12 +140,14 @@ function subtitleFor(
 function emptyCopy(location: FinderLocation): string {
   if (location.type === 'smart') return viewCopy[location.id].empty;
   if (location.type === 'folder') return 'Save a link into this folder to keep it here.';
+  if (location.type === 'collection') return 'Drag a save onto this collection to add it here.';
   return `Save a ${kindMeta[location.id].label.toLowerCase()} from the web and it will appear here.`;
 }
 
 function emptyTitle(location: FinderLocation): string {
   if (location.type === 'smart') return viewCopy[location.id].emptyTitle;
   if (location.type === 'folder') return 'This folder is empty';
+  if (location.type === 'collection') return 'This collection is empty';
   return `No ${kindMeta[location.id].label.toLowerCase()} saves yet`;
 }
 
@@ -142,11 +170,26 @@ function matchesQuery(resource: WorkspaceResource, folders: WorkspaceFolder[], q
     .includes(normalized);
 }
 
+function matchesFilters(resource: WorkspaceResource, filters: Filters): boolean {
+  if (filters.type && resource.kind !== filters.type) return false;
+  if (filters.favorite && !resource.isFavorite) return false;
+  if (filters.folderId && resource.folderId !== filters.folderId) return false;
+  if (
+    filters.tags.length &&
+    !filters.tags.every((tag) => resource.tags.some((name) => name.toLowerCase() === tag.toLowerCase()))
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function Finder({
   location,
   navigationKey,
   resources,
   folders,
+  tags,
+  collections,
   loading,
   error,
   compact,
@@ -158,22 +201,125 @@ export function Finder({
   onCreateFolder,
   onMoveResource,
   onFolderContextMenu,
+  onCreateCollection,
+  onCollectionContextMenu,
+  onDropToCollection,
+  onRemoveFromCollection,
+  onSearchResources,
 }: FinderProps) {
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [sort, setSort] = useState<SortMode>('newest');
+  const [filters, setFilters] = useState<Filters>(emptyFilters);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newCollectionOpen, setNewCollectionOpen] = useState(false);
+  const [newCollectionName, setNewCollectionName] = useState('');
+  const [creatingCollection, setCreatingCollection] = useState(false);
   const [dropFolderId, setDropFolderId] = useState<string | null>(null);
+  const [dropCollectionId, setDropCollectionId] = useState<string | null>(null);
+  const [serverResults, setServerResults] = useState<WorkspaceResource[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const filterMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setQuery('');
+    setFilters(emptyFilters);
+    setFilterOpen(false);
+    setNewFolderOpen(false);
+    setNewCollectionOpen(false);
+    if (sort === 'relevance') setSort('newest');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigationKey]);
 
-  const title = locationTitle(location, folders);
+  useEffect(() => {
+    if (!filterOpen) return;
+    const handlePointer = (event: PointerEvent) => {
+      if (!filterMenuRef.current?.contains(event.target as Node)) setFilterOpen(false);
+    };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFilterOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointer);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointer);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [filterOpen]);
+
+  const title = locationTitle(location, folders, collections);
   const currentFolder =
     location.type === 'folder' ? folders.find((folder) => folder.id === location.id) : undefined;
+  const currentCollection =
+    location.type === 'collection'
+      ? collections.find((collection) => collection.id === location.id)
+      : undefined;
+
+  const trimmedQuery = query.trim();
+  const hasSearch = trimmedQuery.length >= 2;
+  const activeFilterCount =
+    (filters.type ? 1 : 0) +
+    filters.tags.length +
+    (filters.favorite ? 1 : 0) +
+    (filters.folderId ? 1 : 0);
+  const hasFilters = activeFilterCount > 0;
+  const serverActive = hasSearch || hasFilters;
+  const isCollection = location.type === 'collection';
+
+  useEffect(() => {
+    if (!serverActive) {
+      setServerResults(null);
+      setSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSearching(true);
+    setServerResults(null);
+    const timer = window.setTimeout(() => {
+      const requestSort: SortMode = hasSearch
+        ? sort
+        : sort === 'relevance'
+          ? 'newest'
+          : sort;
+      onSearchResources({
+        ...(hasSearch ? { q: trimmedQuery } : {}),
+        ...(filters.type ? { type: filters.type } : {}),
+        ...(filters.tags.length ? { tags: filters.tags } : {}),
+        ...(filters.favorite ? { favorite: true } : {}),
+        ...(filters.folderId ? { folderId: filters.folderId } : {}),
+        sort: requestSort,
+      })
+        .then((results) => {
+          if (cancelled) return;
+          setServerResults(results);
+          setSearching(false);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setServerResults(null);
+          setSearching(false);
+        });
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    serverActive,
+    hasSearch,
+    trimmedQuery,
+    filters.type,
+    filters.tags,
+    filters.favorite,
+    filters.folderId,
+    sort,
+    onSearchResources,
+  ]);
 
   const folderCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -203,6 +349,14 @@ export function Finder({
   }, [resources]);
 
   const baseList = useMemo(() => {
+    if (location.type === 'collection') {
+      const collection = collections.find((item) => item.id === location.id);
+      if (!collection) return [];
+      const byId = new Map(resources.map((resource) => [resource.id, resource]));
+      return collection.resourceIds
+        .map((id) => byId.get(id))
+        .filter((resource): resource is WorkspaceResource => Boolean(resource));
+    }
     return resources.filter((resource) => {
       if (location.type === 'smart') {
         if (location.id === 'liked') return resource.isFavorite;
@@ -212,17 +366,29 @@ export function Finder({
       if (location.type === 'folder') return resource.folderId === location.id;
       return resource.kind === location.id;
     });
-  }, [location, resources]);
+  }, [collections, location, resources]);
 
   const visible = useMemo(() => {
-    const list = baseList.filter((resource) => matchesQuery(resource, folders, query));
+    if (serverActive && serverResults !== null) {
+      const localById = new Map(resources.map((resource) => [resource.id, resource]));
+      const locationIds = new Set(baseList.map((resource) => resource.id));
+      // Keep server ordering (relevance / newest / title) for the active filters,
+      // scoped to the location currently open in the Finder.
+      return serverResults
+        .filter((resource) => locationIds.has(resource.id))
+        .map((resource) => localById.get(resource.id) ?? resource);
+    }
+
+    const list = baseList.filter(
+      (resource) => matchesFilters(resource, filters) && matchesQuery(resource, folders, query),
+    );
     return [...list].sort((a, b) => {
       if (sort === 'title') return a.title.localeCompare(b.title);
       const aTime = new Date(a.createdAt).getTime();
       const bTime = new Date(b.createdAt).getTime();
       return sort === 'oldest' ? aTime - bTime : bTime - aTime;
     });
-  }, [baseList, folders, query, sort]);
+  }, [baseList, filters, folders, query, resources, serverActive, serverResults, sort]);
 
   const notes = useMemo(
     () =>
@@ -239,7 +405,31 @@ export function Finder({
   const isNotes = location.type === 'smart' && location.id === 'notes';
   const showNotes = isNotes;
   const itemCount = isNotes ? notes.length : visible.length;
-  const hasQuery = query.trim().length > 0;
+  const hasQuery = trimmedQuery.length > 0;
+  const hasNarrowing = hasQuery || hasFilters;
+
+  const handleQueryChange = (value: string) => {
+    setQuery(value);
+    if (value.trim().length >= 2 && sort === 'newest') setSort('relevance');
+    if (value.trim().length < 2 && sort === 'relevance') setSort('newest');
+  };
+
+  const clearAll = () => {
+    setQuery('');
+    setFilters(emptyFilters);
+    if (sort === 'relevance') setSort('newest');
+  };
+
+  const clearFilters = () => setFilters(emptyFilters);
+
+  const toggleTag = (name: string) => {
+    setFilters((current) => ({
+      ...current,
+      tags: current.tags.includes(name)
+        ? current.tags.filter((tag) => tag !== name)
+        : [...current.tags, name],
+    }));
+  };
 
   const submitFolder = async () => {
     const name = newFolderName.trim();
@@ -251,6 +441,19 @@ export function Finder({
       setNewFolderOpen(false);
     } finally {
       setCreatingFolder(false);
+    }
+  };
+
+  const submitCollection = async () => {
+    const name = newCollectionName.trim();
+    if (!name || creatingCollection) return;
+    setCreatingCollection(true);
+    try {
+      await onCreateCollection(name);
+      setNewCollectionName('');
+      setNewCollectionOpen(false);
+    } finally {
+      setCreatingCollection(false);
     }
   };
 
@@ -389,6 +592,94 @@ export function Finder({
             </form>
           ) : null}
         </SidebarGroup>
+
+        <SidebarGroup
+          label="Collections"
+          action={
+            <button
+              type="button"
+              onClick={() => setNewCollectionOpen((open) => !open)}
+              aria-label="Create a collection"
+              className="rounded-md p-1 text-app-subtle transition-colors hover:bg-app-hover/10 hover:text-app-text">
+              <Plus className="h-3 w-3" />
+            </button>
+          }>
+          {collections.map((collection) => (
+            <SidebarRow
+              key={collection.id}
+              active={sameLocation(location, { type: 'collection', id: collection.id })}
+              icon={Layers}
+              iconClassName="text-[color:var(--row-color)]"
+              color={collection.color}
+              label={collection.name}
+              count={collection.count}
+              onClick={() => onNavigate({ type: 'collection', id: collection.id })}
+              onDragOver={(event) => {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'copy';
+                setDropCollectionId(collection.id);
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                  setDropCollectionId(null);
+                }
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDropCollectionId(null);
+                const resourceId = event.dataTransfer.getData('text/arcivo-resource') || event.dataTransfer.getData('text/plain');
+                if (resourceId) onDropToCollection(resourceId, collection.id);
+              }}
+              onContextMenu={
+                onCollectionContextMenu
+                  ? (event) => {
+                      event.preventDefault();
+                      onCollectionContextMenu(collection, event);
+                    }
+                  : undefined
+              }
+              dropActive={dropCollectionId === collection.id}
+            />
+          ))}
+
+          {newCollectionOpen ? (
+            <form
+              className="px-1.5 pt-1"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submitCollection();
+              }}>
+              <div className="flex items-center gap-1 rounded-lg border border-app-accent/30 bg-app-card/70 px-2 py-1">
+                <Layers className="h-3 w-3 shrink-0 text-app-subtle" />
+                <input
+                  autoFocus
+                  value={newCollectionName}
+                  onChange={(event) => setNewCollectionName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      setNewCollectionOpen(false);
+                      setNewCollectionName('');
+                    }
+                  }}
+                  placeholder="New collection"
+                  aria-label="New collection name"
+                  className="min-w-0 flex-1 bg-transparent text-[11px] font-medium text-app-text outline-none placeholder:text-app-subtle"
+                />
+                <button
+                  type="submit"
+                  disabled={!newCollectionName.trim() || creatingCollection}
+                  aria-label="Create collection"
+                  className="rounded p-0.5 text-app-accent disabled:opacity-40">
+                  {creatingCollection ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />}
+                </button>
+              </div>
+            </form>
+          ) : collections.length === 0 ? (
+            <p className="px-2 pt-0.5 text-[9.5px] leading-relaxed text-app-subtle">
+              Group saves into curated lists.
+            </p>
+          ) : null}
+        </SidebarGroup>
       </div>
 
       <div className="border-t border-app-border/10 px-3.5 py-2.5">
@@ -424,6 +715,19 @@ export function Finder({
               }
             : undefined,
         })),
+        ...collections.map((collection) => ({
+          key: `collection-${collection.id}`,
+          label: collection.name,
+          icon: Layers,
+          active: sameLocation(location, { type: 'collection', id: collection.id }),
+          go: () => onNavigate({ type: 'collection', id: collection.id }),
+          context: onCollectionContextMenu
+            ? (event: React.MouseEvent) => {
+                event.preventDefault();
+                onCollectionContextMenu(collection, event);
+              }
+            : undefined,
+        })),
       ].map((item) => {
         const Icon = item.icon;
         return (
@@ -444,6 +748,10 @@ export function Finder({
       })}
     </div>
   );
+
+  const activeFolderFilter = filters.folderId
+    ? folders.find((folder) => folder.id === filters.folderId)
+    : undefined;
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -481,10 +789,14 @@ export function Finder({
           </div>
 
           <label className="flex min-w-[140px] flex-1 items-center gap-2 rounded-lg border border-app-border/10 bg-app-card/50 px-2.5 py-1.5 focus-within:border-app-accent/40">
-            <Search className="h-3.5 w-3.5 shrink-0 text-app-subtle" />
+            {searching && serverActive ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-app-accent" />
+            ) : (
+              <Search className="h-3.5 w-3.5 shrink-0 text-app-subtle" />
+            )}
             <input
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => handleQueryChange(event.target.value)}
               placeholder="Search this view"
               aria-label="Search this view"
               className="min-w-0 flex-1 bg-transparent text-[12px] font-medium text-app-text outline-none placeholder:text-app-subtle"
@@ -492,7 +804,7 @@ export function Finder({
             {hasQuery && (
               <button
                 type="button"
-                onClick={() => setQuery('')}
+                onClick={() => handleQueryChange('')}
                 aria-label="Clear search"
                 className="rounded p-0.5 text-app-subtle hover:text-app-text">
                 <X className="h-3 w-3" />
@@ -500,12 +812,142 @@ export function Finder({
             )}
           </label>
 
+          <div className="relative" ref={filterMenuRef}>
+            <button
+              type="button"
+              onClick={() => setFilterOpen((open) => !open)}
+              aria-label="Filters"
+              aria-expanded={filterOpen}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                filterOpen || hasFilters
+                  ? 'border-app-accent/35 bg-app-accent/12 text-app-accent'
+                  : 'border-app-border/10 bg-app-card/50 text-app-muted hover:text-app-text'
+              }`}>
+              <SlidersHorizontal className="h-3 w-3" />
+              <span className="hidden sm:inline">Filters</span>
+              {activeFilterCount > 0 && (
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-app-accent px-1 text-[9px] font-bold text-white">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+
+            {filterOpen && (
+              <div
+                role="dialog"
+                aria-label="Filter saves"
+                className="absolute right-0 top-full z-40 mt-1.5 w-[290px] max-w-[calc(100vw-24px)] rounded-xl border border-app-border/15 bg-app-panel/95 p-3 text-left shadow-2xl backdrop-blur-2xl">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-app-subtle">Filters</span>
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    disabled={!hasFilters}
+                    className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-app-accent transition-colors hover:bg-app-accent/10 disabled:opacity-40">
+                    Clear all
+                  </button>
+                </div>
+
+                <div className="mt-2.5">
+                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-app-subtle">Type</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {(['', ...kindOrder] as (ResourceKind | '')[]).map((kind) => {
+                      const active = filters.type === kind;
+                      return (
+                        <button
+                          key={kind || 'all'}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setFilters((current) => ({ ...current, type: kind }))}
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                            active
+                              ? 'border-app-accent/40 bg-app-accent/15 text-app-accent'
+                              : 'border-app-border/10 bg-app-card/50 text-app-muted hover:text-app-text'
+                          }`}>
+                          {kind ? kindMeta[kind].label : 'All'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="mt-2.5">
+                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-app-subtle">
+                    Tags <span className="font-normal normal-case tracking-normal">(match all)</span>
+                  </p>
+                  {tags.length > 0 ? (
+                    <div className="mt-1.5 flex max-h-28 flex-wrap gap-1 overflow-y-auto">
+                      {tags.map((tag) => {
+                        const active = filters.tags.includes(tag.name);
+                        return (
+                          <button
+                            key={tag.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => toggleTag(tag.name)}
+                            className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                              active
+                                ? 'border-app-accent/45 bg-app-accent/15 text-app-accent'
+                                : 'border-app-border/10 bg-app-card/50 text-app-muted hover:text-app-text'
+                            }`}>
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: tag.color }}
+                            />
+                            {tag.name}
+                            {active && <Check className="h-2.5 w-2.5" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-[10px] text-app-subtle">No tags yet — add one when saving.</p>
+                  )}
+                </div>
+
+                <div className="mt-2.5">
+                  <label className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-app-subtle">
+                    Folder
+                    <select
+                      value={filters.folderId}
+                      onChange={(event) =>
+                        setFilters((current) => ({ ...current, folderId: event.target.value }))
+                      }
+                      className="mt-1 w-full rounded-lg border border-app-border/15 bg-app-card/70 px-2 py-1.5 text-[11px] font-medium normal-case tracking-normal text-app-text outline-none focus:border-app-accent/40">
+                      <option value="">Any folder</option>
+                      {folders.map((folder) => (
+                        <option key={folder.id} value={folder.id}>
+                          {folder.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  aria-pressed={filters.favorite}
+                  onClick={() => setFilters((current) => ({ ...current, favorite: !current.favorite }))}
+                  className={`mt-2.5 flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                    filters.favorite
+                      ? 'border-brand-caramel-500/40 bg-brand-caramel-500/10 text-brand-caramel-700 dark:text-brand-cream-300'
+                      : 'border-app-border/10 bg-app-card/50 text-app-muted hover:text-app-text'
+                  }`}>
+                  <Star className={`h-3.5 w-3.5 ${filters.favorite ? 'fill-current' : ''}`} />
+                  Liked only
+                  {filters.favorite && <Check className="ml-auto h-3 w-3" />}
+                </button>
+              </div>
+            )}
+          </div>
+
           <div className="relative hidden sm:block">
             <select
               value={sort}
               onChange={(event) => setSort(event.target.value as SortMode)}
               aria-label="Sort saves"
               className="appearance-none rounded-lg border border-app-border/10 bg-app-card/50 py-1.5 pl-2.5 pr-7 text-[11px] font-semibold text-app-muted outline-none">
+              {hasSearch && <option value="relevance">Relevance</option>}
               <option value="newest">Newest</option>
               <option value="oldest">Oldest</option>
               <option value="title">Title</option>
@@ -522,16 +964,57 @@ export function Finder({
           </button>
         </div>
 
+        {hasFilters && (
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-app-border/10 px-3 py-1.5">
+            {filters.type && (
+              <FilterPill
+                label={kindMeta[filters.type].label}
+                onRemove={() => setFilters((current) => ({ ...current, type: '' }))}
+              />
+            )}
+            {filters.tags.map((tagName) => {
+              const tagColor = tags.find((tag) => tag.name === tagName)?.color;
+              return (
+                <FilterPill
+                  key={tagName}
+                  label={`#${tagName}`}
+                  color={tagColor}
+                  onRemove={() => toggleTag(tagName)}
+                />
+              );
+            })}
+            {filters.favorite && (
+              <FilterPill
+                label="Liked"
+                onRemove={() => setFilters((current) => ({ ...current, favorite: false }))}
+              />
+            )}
+            {activeFolderFilter && (
+              <FilterPill
+                label={activeFolderFilter.name}
+                color={activeFolderFilter.color}
+                onRemove={() => setFilters((current) => ({ ...current, folderId: '' }))}
+              />
+            )}
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="ml-0.5 text-[10px] font-semibold text-app-subtle underline-offset-2 hover:text-app-text hover:underline">
+              Clear all
+            </button>
+          </div>
+        )}
+
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-3 sm:px-4">
           <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
             <div>
               <h2 className="text-[15px] font-bold tracking-tight text-app-text">{title}</h2>
               <p className="mt-0.5 text-[10.5px] leading-relaxed text-app-muted">
-                {subtitleFor(location, folders)}
+                {subtitleFor(location, folders, collections)}
               </p>
             </div>
             <span className="rounded-full border border-app-border/10 bg-app-card/50 px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-app-subtle">
-              {loading ? 'Loading' : `${itemCount} ${itemCount === 1 ? 'item' : 'items'}`}
+              {loading ? 'Loading' : searching && serverActive ? 'Searching' : `${itemCount} ${itemCount === 1 ? 'item' : 'items'}`}
             </span>
           </div>
 
@@ -603,14 +1086,14 @@ export function Finder({
             ) : (
               <FinderEmpty
                 icon={StickyNote}
-                title={hasQuery ? 'No notes match that search' : 'No notes yet'}
+                title={hasNarrowing ? 'No notes match that search' : 'No notes yet'}
                 body={
-                  hasQuery
-                    ? 'Try a different word, or clear the search to see every note.'
+                  hasNarrowing
+                    ? 'Try a different word or clear filters to see every note.'
                     : emptyCopy(location)
                 }
-                actionLabel={hasQuery ? 'Clear search' : 'New Save'}
-                onAction={() => (hasQuery ? setQuery('') : onNewSave(currentFolder?.id))}
+                actionLabel={hasNarrowing ? 'Clear search' : 'New Save'}
+                onAction={() => (hasNarrowing ? clearAll() : onNewSave(currentFolder?.id))}
               />
             )
           ) : visible.length ? (
@@ -629,6 +1112,11 @@ export function Finder({
                     folder={folders.find((folder) => folder.id === resource.folderId)}
                     onToggleFavorite={onToggleFavorite}
                     onOpen={onOpenResource}
+                    onRemove={
+                      isCollection && currentCollection
+                        ? (id) => onRemoveFromCollection(currentCollection.id, id)
+                        : undefined
+                    }
                     index={index}
                   />
                   </div>
@@ -647,6 +1135,11 @@ export function Finder({
                     folder={folders.find((folder) => folder.id === resource.folderId)}
                     onToggleFavorite={onToggleFavorite}
                     onOpen={onOpenResource}
+                    onRemove={
+                      isCollection && currentCollection
+                        ? (id) => onRemoveFromCollection(currentCollection.id, id)
+                        : undefined
+                    }
                     variant="list"
                     index={index}
                   />
@@ -656,15 +1149,15 @@ export function Finder({
             )
           ) : (
             <FinderEmpty
-              icon={hasQuery ? Search : location.type === 'smart' && location.id === 'liked' ? Star : Sparkles}
-              title={hasQuery ? 'Nothing matches that search' : emptyTitle(location)}
+              icon={hasNarrowing ? Search : location.type === 'smart' && location.id === 'liked' ? Star : location.type === 'collection' ? Layers : Sparkles}
+              title={hasNarrowing ? 'Nothing matches that search' : emptyTitle(location)}
               body={
-                hasQuery
-                  ? 'Try a shorter word, a tag, or a folder name. Search looks through titles, notes and AI takeaways.'
+                hasNarrowing
+                  ? 'Try a shorter word, a different tag, or clear the filters. Search looks through titles, tags, notes and URLs.'
                   : emptyCopy(location)
               }
-              actionLabel={hasQuery ? 'Clear search' : 'New Save'}
-              onAction={() => (hasQuery ? setQuery('') : onNewSave(currentFolder?.id))}
+              actionLabel={hasNarrowing ? 'Clear search' : 'New Save'}
+              onAction={() => (hasNarrowing ? clearAll() : onNewSave(currentFolder?.id))}
             />
           )}
         </div>
@@ -680,6 +1173,30 @@ export function Finder({
         </div>
       </div>
     </div>
+  );
+}
+
+function FilterPill({
+  label,
+  color,
+  onRemove,
+}: {
+  label: string;
+  color?: string;
+  onRemove: () => void;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-app-accent/25 bg-app-accent/10 py-0.5 pl-2 pr-1 text-[10px] font-semibold text-app-accent">
+      {color && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />}
+      {label}
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Remove ${label} filter`}
+        className="rounded-full p-0.5 transition-colors hover:bg-app-accent/20">
+        <X className="h-2.5 w-2.5" />
+      </button>
+    </span>
   );
 }
 

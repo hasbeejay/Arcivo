@@ -9,21 +9,26 @@ import {
   LogOut,
   Moon,
   Palette,
+  Pencil,
+  Plus,
   RefreshCw,
   Sparkles,
   Star,
   StickyNote,
   Sun,
+  Tag as TagIcon,
   Trash2,
   Upload,
   UserRound,
+  X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { User } from '../types';
 import type { FinderLocation } from './types';
 import { accentPresets, wallpapers, type AccentId, type WallpaperId } from '../hooks/useAppearance';
+import type { WorkspaceTag } from '../data/workspace';
 
-export type SettingsTab = 'account' | 'appearance' | 'sync' | 'about';
+export type SettingsTab = 'account' | 'appearance' | 'tags' | 'sync' | 'about';
 
 interface SettingsWindowProps {
   user: User | null;
@@ -44,14 +49,21 @@ interface SettingsWindowProps {
   onCustomWallpaperChange: (dataUrl: string | null) => void;
   onUpdateProfile: (input: { fullName?: string; username?: string; avatarUrl?: string | null }) => Promise<void>;
   onChangePassword: (currentPassword: string | undefined, newPassword: string) => Promise<void>;
+  tags: WorkspaceTag[];
+  onCreateTag: (input: { name: string; color?: string }) => Promise<void>;
+  onUpdateTag: (id: string, input: { name?: string; color?: string }) => Promise<void>;
+  onDeleteTag: (id: string) => Promise<void>;
 }
 
 const tabs: { id: SettingsTab; label: string; icon: LucideIcon }[] = [
   { id: 'account', label: 'Account', icon: UserRound },
   { id: 'appearance', label: 'Appearance', icon: Palette },
+  { id: 'tags', label: 'Tags', icon: TagIcon },
   { id: 'sync', label: 'Library & Sync', icon: RefreshCw },
   { id: 'about', label: 'About Arcivo', icon: Info },
 ];
+
+const tagPalette = ['#96B49E', '#FF847C', '#E84A5F', '#FFCEAB', '#7B9F86', '#6C999C', '#B57A4C'];
 
 const wallpaperSwatches: Record<Exclude<WallpaperId, 'custom'>, string> = {
   aurora: 'linear-gradient(130deg, #96b49e, #ffceab 55%, #ff847c)',
@@ -90,6 +102,10 @@ export function SettingsWindow({
   onCustomWallpaperChange,
   onUpdateProfile,
   onChangePassword,
+  tags,
+  onCreateTag,
+  onUpdateTag,
+  onDeleteTag,
 }: SettingsWindowProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'account');
   const [name, setName] = useState(user?.fullName ?? '');
@@ -100,6 +116,13 @@ export function SettingsWindow({
   const [wallpaperMessage, setWallpaperMessage] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
+  const [newTagName, setNewTagName] = useState('');
+  const [newTagColor, setNewTagColor] = useState(tagPalette[0]);
+  const [tagBusy, setTagBusy] = useState<string | null>(null);
+  const [tagMessage, setTagMessage] = useState('');
+  const [editingTagId, setEditingTagId] = useState<string | null>(null);
+  const [editTagName, setEditTagName] = useState('');
+  const [editTagColor, setEditTagColor] = useState(tagPalette[0]);
   useEffect(() => {
     if (initialTab) setTab(initialTab);
   }, [initialTab]);
@@ -119,6 +142,60 @@ export function SettingsWindow({
       setProfileMessage(error instanceof Error ? error.message : 'Could not update profile');
     } finally {
       setProfileBusy(false);
+    }
+  };
+
+  const submitCreateTag = async () => {
+    const tagName = newTagName.trim();
+    if (!tagName || tagBusy) return;
+    setTagBusy('new');
+    setTagMessage('');
+    try {
+      await onCreateTag({ name: tagName, color: newTagColor });
+      setNewTagName('');
+      setNewTagColor(tagPalette[0]);
+      setTagMessage('Tag created');
+    } catch (error) {
+      setTagMessage(error instanceof Error ? error.message : 'Could not create tag');
+    } finally {
+      setTagBusy(null);
+    }
+  };
+
+  const startEditTag = (tag: WorkspaceTag) => {
+    setEditingTagId(tag.id);
+    setEditTagName(tag.name);
+    setEditTagColor(tag.color);
+    setTagMessage('');
+  };
+
+  const submitEditTag = async () => {
+    if (!editingTagId || !editTagName.trim() || tagBusy) return;
+    setTagBusy(editingTagId);
+    setTagMessage('');
+    try {
+      await onUpdateTag(editingTagId, { name: editTagName.trim(), color: editTagColor });
+      setEditingTagId(null);
+      setTagMessage('Tag updated');
+    } catch (error) {
+      setTagMessage(error instanceof Error ? error.message : 'Could not update tag');
+    } finally {
+      setTagBusy(null);
+    }
+  };
+
+  const removeTag = async (tag: WorkspaceTag) => {
+    if (tagBusy) return;
+    setTagBusy(tag.id);
+    setTagMessage('');
+    try {
+      await onDeleteTag(tag.id);
+      if (editingTagId === tag.id) setEditingTagId(null);
+      setTagMessage('Tag deleted');
+    } catch (error) {
+      setTagMessage(error instanceof Error ? error.message : 'Could not delete tag');
+    } finally {
+      setTagBusy(null);
     }
   };
 
@@ -438,6 +515,173 @@ export function SettingsWindow({
                 Windows spring into place, the dock magnifies as you move across it, and cards stagger
                 into view. When reduced motion is on, transitions collapse to instant fades.
               </p>
+            </Panel>
+          </div>
+        )}
+
+        {tab === 'tags' && (
+          <div className="space-y-3">
+            <Panel>
+              <SectionTitle icon={TagIcon} title="Create a tag" />
+              <p className="mt-1.5 text-[10.5px] leading-relaxed text-app-muted">
+                Tags group saves across folders. Names are stored lowercase and match smart filters.
+              </p>
+              <form
+                className="mt-2.5 flex flex-wrap items-center gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitCreateTag();
+                }}>
+                <input
+                  value={newTagName}
+                  onChange={(event) => setNewTagName(event.target.value)}
+                  placeholder="Tag name"
+                  aria-label="New tag name"
+                  maxLength={30}
+                  className="min-w-[140px] flex-1 rounded-lg border border-app-border/15 bg-app-card/60 px-2.5 py-2 text-[11px] text-app-text outline-none focus:border-app-accent/50"
+                />
+                <div className="flex items-center gap-1" aria-label="Tag color">
+                  {tagPalette.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      aria-label={`Use color ${color}`}
+                      aria-pressed={newTagColor === color}
+                      onClick={() => setNewTagColor(color)}
+                      style={{ backgroundColor: color }}
+                      className={`h-5 w-5 rounded-full border transition-transform ${
+                        newTagColor === color
+                          ? 'scale-110 border-app-text ring-2 ring-app-accent/30'
+                          : 'border-app-border/20'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="submit"
+                  disabled={!newTagName.trim() || tagBusy === 'new'}
+                  className="inline-flex items-center gap-1 rounded-lg bg-app-accent px-2.5 py-1.5 text-[10.5px] font-semibold text-white disabled:opacity-40">
+                  <Plus className="h-3 w-3" />
+                  {tagBusy === 'new' ? 'Adding…' : 'Add tag'}
+                </button>
+              </form>
+              {tagMessage && (
+                <p role="status" className="mt-2 text-[10px] font-medium text-app-muted">
+                  {tagMessage}
+                </p>
+              )}
+            </Panel>
+
+            <Panel>
+              <SectionTitle icon={TagIcon} title={`Your tags (${tags.length})`} />
+              {tags.length === 0 ? (
+                <p className="mt-2 text-[10.5px] text-app-muted">
+                  No tags yet. Add one above or attach tags when you save a page.
+                </p>
+              ) : (
+                <div className="mt-2.5 space-y-1.5">
+                  {tags.map((tag) => {
+                    const editing = editingTagId === tag.id;
+                    return (
+                      <div
+                        key={tag.id}
+                        className="flex flex-wrap items-center gap-2 rounded-lg border border-app-border/10 bg-app-panel/40 px-2.5 py-2">
+                        {editing ? (
+                          <>
+                            <div className="flex min-w-[140px] flex-1 items-center gap-2">
+                              <span
+                                className="h-3 w-3 shrink-0 rounded-full"
+                                style={{ backgroundColor: editTagColor }}
+                              />
+                              <input
+                                autoFocus
+                                value={editTagName}
+                                onChange={(event) => setEditTagName(event.target.value)}
+                                maxLength={30}
+                                aria-label={`Rename tag ${tag.name}`}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    void submitEditTag();
+                                  }
+                                  if (event.key === 'Escape') setEditingTagId(null);
+                                }}
+                                className="min-w-0 flex-1 rounded-md border border-app-border/15 bg-app-card/70 px-2 py-1 text-[11px] text-app-text outline-none focus:border-app-accent/50"
+                              />
+                            </div>
+                            <div className="flex items-center gap-1">
+                              {tagPalette.map((color) => (
+                                <button
+                                  key={color}
+                                  type="button"
+                                  aria-label={`Use color ${color}`}
+                                  aria-pressed={editTagColor === color}
+                                  onClick={() => setEditTagColor(color)}
+                                  style={{ backgroundColor: color }}
+                                  className={`h-4 w-4 rounded-full border ${
+                                    editTagColor === color
+                                      ? 'border-app-text ring-2 ring-app-accent/30'
+                                      : 'border-app-border/20'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={tagBusy === tag.id || !editTagName.trim()}
+                                onClick={() => void submitEditTag()}
+                                aria-label={`Save tag ${tag.name}`}
+                                className="rounded-md bg-app-accent p-1.5 text-white disabled:opacity-40">
+                                <Check className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingTagId(null)}
+                                aria-label="Cancel editing tag"
+                                className="rounded-md border border-app-border/15 p-1.5 text-app-muted">
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <span
+                              className="h-3 w-3 shrink-0 rounded-full"
+                              style={{ backgroundColor: tag.color }}
+                            />
+                            <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-app-text">
+                              {tag.name}
+                            </span>
+                            <span className="rounded-full bg-app-accent/10 px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-app-accent">
+                              {tag.count} {tag.count === 1 ? 'save' : 'saves'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => startEditTag(tag)}
+                              aria-label={`Edit tag ${tag.name}`}
+                              className="rounded-md p-1 text-app-subtle transition-colors hover:bg-app-hover/10 hover:text-app-text">
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={tagBusy === tag.id}
+                              onClick={() => void removeTag(tag)}
+                              aria-label={`Delete tag ${tag.name}`}
+                              className="rounded-md p-1 text-app-subtle transition-colors hover:bg-brand-berry-500/10 hover:text-brand-berry-600 disabled:opacity-40 dark:hover:text-brand-coral-300">
+                              {tagBusy === tag.id ? (
+                                <RefreshCw className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Trash2 className="h-3 w-3" />
+                              )}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </Panel>
           </div>
         )}

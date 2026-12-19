@@ -1,6 +1,6 @@
 import { forwardRef, type KeyboardEvent } from 'react';
 import { motion } from 'motion/react';
-import { ArrowUpRight, Folder as FolderIcon, ShieldCheck, Star, StickyNote } from 'lucide-react';
+import { ArrowUpRight, Folder as FolderIcon, ShieldCheck, Star, StickyNote, X } from 'lucide-react';
 import {
   kindMeta,
   readingLabel,
@@ -15,6 +15,7 @@ interface ResourceCardProps {
   folder?: WorkspaceFolder;
   onToggleFavorite: (id: string) => void;
   onOpen: (id: string) => void;
+  onRemove?: (id: string) => void;
   variant?: 'grid' | 'list';
   index?: number;
 }
@@ -73,7 +74,7 @@ function FavoriteButton({
 }
 
 export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function ResourceCard(
-  { resource, folder, onToggleFavorite, onOpen, variant = 'grid', index = 0 },
+  { resource, folder, onToggleFavorite, onOpen, onRemove, variant = 'grid', index = 0 },
   ref,
 ) {
   const meta = kindMeta[resource.kind];
@@ -136,6 +137,18 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
             ))}
           </div>
           <FavoriteButton resource={resource} onToggleFavorite={onToggleFavorite} tone="plain" />
+          {onRemove && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRemove(resource.id);
+              }}
+              aria-label={`Remove ${resource.title} from collection`}
+              className="rounded-lg p-1.5 text-app-subtle transition-colors hover:bg-brand-berry-500/10 hover:text-brand-berry-600 dark:hover:text-brand-coral-300">
+              <X className="h-4 w-4" />
+            </button>
+          )}
           <a
             href={resource.url}
             target="_blank"
@@ -171,7 +184,21 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
           <span className="rounded-md border border-white/20 bg-black/25 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white">
             {meta.label}
           </span>
-          <FavoriteButton resource={resource} onToggleFavorite={onToggleFavorite} />
+          <span className="flex items-center gap-1">
+            {onRemove && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRemove(resource.id);
+                }}
+                aria-label={`Remove ${resource.title} from collection`}
+                className="rounded-lg bg-black/30 p-1.5 text-white/70 transition-colors hover:bg-black/50 hover:text-brand-cream-100">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <FavoriteButton resource={resource} onToggleFavorite={onToggleFavorite} />
+          </span>
         </div>
 
         <div className="absolute inset-x-3.5 bottom-3 flex items-center justify-between">

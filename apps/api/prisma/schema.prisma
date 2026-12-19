@@ -35,6 +35,7 @@ model User {
   resources    Resource[]
   notes        Note[]
   tags         Tag[]
+  collections  Collection[]
 
   @@map("users")
 }
@@ -73,6 +74,7 @@ model Resource {
   isFavorite      Boolean       @default(false) @map("is_favorite")
   isArchived      Boolean       @default(false) @map("is_archived")
   readingMinutes  Int?          @map("reading_minutes")
+  searchVector    Unsupported("tsvector")? @map("search_vector")
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
 
@@ -80,6 +82,7 @@ model Resource {
   folder          Folder?       @relation(fields: [folderId], references: [id], onDelete: SetNull)
   notes           Note[]
   tags            ResourceTag[]
+  collections     CollectionItem[]
 
   @@map("resources")
 }
@@ -90,6 +93,7 @@ model Note {
   resourceId      String?   @map("resource_id")
   title           String
   contentMarkdown String    @map("content_markdown") @db.Text
+  searchVector    Unsupported("tsvector")? @map("search_vector")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
@@ -103,7 +107,7 @@ model Tag {
   id        String        @id @default(uuid())
   userId    String        @map("user_id")
   name      String
-  color     String?       @default("#6366F1")
+  color     String?       @default("#96B49E")
 
   user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   resources ResourceTag[]
@@ -121,5 +125,37 @@ model ResourceTag {
 
   @@id([resourceId, tagId])
   @@map("resource_tags")
+}
+
+model Collection {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  name        String
+  description String?
+  color       String   @default("#96B49E")
+  icon        String   @default("layers")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CollectionItem[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("collections")
+}
+
+model CollectionItem {
+  collectionId String   @map("collection_id")
+  resourceId   String   @map("resource_id")
+  position     Int      @default(0)
+  addedAt      DateTime @default(now()) @map("added_at")
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  resource   Resource   @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, resourceId])
+  @@index([resourceId])
+  @@map("collection_items")
 }
 

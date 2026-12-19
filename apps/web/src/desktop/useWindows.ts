@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
-import type { WorkspaceFolder } from '../data/workspace';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { WorkspaceCollection, WorkspaceFolder } from '../data/workspace';
 import {
   DOCK_HEIGHT,
   MENUBAR_HEIGHT,
@@ -81,6 +81,7 @@ function defaultBounds(app: DesktopApp): WindowBounds {
 
 interface UseWindowsOptions {
   folders: WorkspaceFolder[];
+  collections?: WorkspaceCollection[];
 }
 
 export interface WindowsApi {
@@ -101,12 +102,29 @@ export interface WindowsApi {
   refit: (mode?: 'compact' | 'desktop') => void;
 }
 
-export function useWindows({ folders }: UseWindowsOptions): WindowsApi {
+export function useWindows({ folders, collections = [] }: UseWindowsOptions): WindowsApi {
   const [windows, setWindows] = useState<DesktopWindowState[]>([]);
   const zRef = useRef(20);
   const seqRef = useRef(0);
   const foldersRef = useRef(folders);
   foldersRef.current = folders;
+  const collectionsRef = useRef(collections);
+  collectionsRef.current = collections;
+
+  // Keep Finder window titles in sync after a folder or collection is renamed.
+  useEffect(() => {
+    setWindows((current) => {
+      let changed = false;
+      const next = current.map((item) => {
+        if (item.app !== 'finder' || !item.finder) return item;
+        const nextTitle = locationTitle(item.finder, folders, collections);
+        if (nextTitle === item.title) return item;
+        changed = true;
+        return { ...item, title: nextTitle };
+      });
+      return changed ? next : current;
+    });
+  }, [folders, collections]);
 
   const bumpZ = useCallback(() => {
     zRef.current += 1;
@@ -163,14 +181,14 @@ export function useWindows({ folders }: UseWindowsOptions): WindowsApi {
                   minimized: false,
                   z,
                   finder: nextLocation,
-                  title: locationTitle(nextLocation, foldersRef.current),
+                  title: locationTitle(nextLocation, foldersRef.current, collectionsRef.current),
                   finderKey: changed ? item.finderKey + 1 : item.finderKey,
                 }
               : item,
           );
         }
         const start = location ?? ALL_SAVES;
-        return [...current, makeWindow('finder', start, locationTitle(start, foldersRef.current), z)];
+        return [...current, makeWindow('finder', start, locationTitle(start, foldersRef.current, collectionsRef.current), z)];
       });
     },
     [bumpZ, makeWindow],
@@ -187,7 +205,7 @@ export function useWindows({ folders }: UseWindowsOptions): WindowsApi {
           makeWindow(
             'finder',
             start,
-            locationTitle(start, foldersRef.current),
+            locationTitle(start, foldersRef.current, collectionsRef.current),
             z,
             cascade,
           ),
@@ -287,7 +305,7 @@ export function useWindows({ folders }: UseWindowsOptions): WindowsApi {
           ? {
               ...item,
               finder: location,
-              title: locationTitle(location, foldersRef.current),
+              title: locationTitle(location, foldersRef.current, collectionsRef.current),
               finderKey: item.finderKey + 1,
               maximized: item.maximized,
             }

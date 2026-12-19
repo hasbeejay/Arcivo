@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Folder as FolderIcon,
   Image as ImageIcon,
+  Layers,
   Pencil,
   Plus,
   RotateCcw,
@@ -20,17 +21,29 @@ import { SaveModal, type SaveDraft } from '../components/workspace/SaveModal';
 import { ResourceDrawer } from '../components/workspace/ResourceDrawer';
 import {
   folderPalette,
+  type WorkspaceCollection,
   type WorkspaceFolder,
   type WorkspaceResource,
+  type WorkspaceTag,
 } from '../data/workspace';
 import { apiErrorMessage } from '../lib/api';
 import {
+  addCollectionItem,
+  createCollection as createCollectionRequest,
   createFolder as createFolderRequest,
   createResource,
+  createTag as createTagRequest,
+  deleteCollection as deleteCollectionRequest,
   deleteFolder as deleteFolderRequest,
+  deleteTag as deleteTagRequest,
+  fetchTags,
   fetchWorkspace,
+  queryResources,
+  removeCollectionItem,
+  updateCollection as updateCollectionRequest,
   updateFolder as updateFolderRequest,
   updateResource,
+  updateTag as updateTagRequest,
 } from '../lib/resources';
 import { COMPACT_BREAKPOINT, isCompactViewport, useWindows } from './useWindows';
 import { Window } from './Window';
@@ -61,6 +74,8 @@ export default function Desktop() {
 
   const [resources, setResources] = useState<WorkspaceResource[]>([]);
   const [folders, setFolders] = useState<WorkspaceFolder[]>([]);
+  const [tags, setTags] = useState<WorkspaceTag[]>([]);
+  const [collections, setCollections] = useState<WorkspaceCollection[]>([]);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -76,13 +91,20 @@ export default function Desktop() {
     x: number;
     y: number;
   } | null>(null);
+  const [collectionMenu, setCollectionMenu] = useState<{
+    collection: WorkspaceCollection;
+    x: number;
+    y: number;
+  } | null>(null);
   const [layoutCommand, setLayoutCommand] = useState<{
     kind: 'sort' | 'reset';
     seq: number;
   } | null>(null);
-  const [folderDialog, setFolderDialog] = useState<{
+  const [dialog, setDialog] = useState<{
     mode: 'rename' | 'delete';
-    folder: WorkspaceFolder;
+    kind: 'folder' | 'collection';
+    id: string;
+    name: string;
   } | null>(null);
   const [dialogName, setDialogName] = useState('');
   const [dialogBusy, setDialogBusy] = useState(false);
@@ -107,7 +129,7 @@ export default function Desktop() {
     navigate,
     setBounds,
     refit,
-  } = useWindows({ folders });
+  } = useWindows({ folders, collections });
 
   useEffect(() => {
     let cancelled = false;
@@ -119,6 +141,8 @@ export default function Desktop() {
         if (cancelled) return;
         setResources(snapshot.resources);
         setFolders(snapshot.folders);
+        setTags(snapshot.tags);
+        setCollections(snapshot.collections);
         setLoadState('ready');
       })
       .catch((error) => {
@@ -290,6 +314,11 @@ export default function Desktop() {
     if (folder) navigateFinder({ type: 'folder', id: folder.id });
     else navigateFinder({ type: 'smart', id: 'all' });
     notify(`Saved to ${folder?.name ?? 'your archive'}`, created.title);
+    try {
+      setTags(await fetchTags());
+    } catch {
+      // Tag list refresh is best-effort; the save itself succeeded.
+    }
   };
 
   const handleCreateFolder = async (name: string) => {
@@ -303,6 +332,139 @@ export default function Desktop() {
       notify('Folder created', name);
     } catch (error) {
       notify('Could not create folder', apiErrorMessage(error), 'error');
+    }
+  };
+
+  const handleCreateCollection = async (name: string) => {
+    try {
+      const collection = await createCollectionRequest({
+        name,
+        color: folderPalette[collections.length % folderPalette.length],
+      });
+      setCollections((current) => [...current, collection]);
+      navigateFinder({ type: 'collection', id: collection.id });
+      notify('Collection created', name);
+    } catch (error) {
+      notify('Could not create collection', apiErrorMessage(error), 'error');
+    }
+  };
+
+  const handleDropToCollection = async (resourceId: string, collectionId: string) => {
+    const collection = collections.find((item) => item.id === collectionId);
+    const resource = resources.find((item) => item.id === resourceId);
+    if (!collection || !resource) return;
+    if (collection.resourceIds.includes(resourceId)) {
+      notify('Already in collection', `${resource.title} is in ${collection.name}.`);
+      return;
+    }
+
+    const previous = collections;
+    setCollections((current) =>
+      current.map((item) =>
+        item.id === collectionId
+          ? {
+              ...item,
+              resourceIds: [...item.resourceIds, resourceId],
+              count: item.count + 1,
+            }
+          : item,
+      ),
+    );
+
+    try {
+      const updated = await addCollectionItem(collectionId, resourceId);
+      setCollections((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      notify('Added to collection', `${resource.title} → ${updated.name}`);
+    } catch (error) {
+      setCollections(previous);
+      notify('Could not add to collection', apiErrorMessage(error), 'error');
+    }
+  };
+
+  const handleRemoveFromCollection = async (collectionId: string, resourceId: string) => {
+    const collection = collections.find((item) => item.id === collectionId);
+    if (!collection) return;
+    const resource = resources.find((item) => item.id === resourceId);
+    const previous = collections;
+
+    setCollections((current) =>
+      current.map((item) =>
+        item.id === collectionId
+          ? {
+              ...item,
+              resourceIds: item.resourceIds.filter((id) => id !== resourceId),
+              count: Math.max(0, item.count - 1),
+            }
+          : item,
+      ),
+    );
+
+    try {
+      const updated = await removeCollectionItem(collectionId, resourceId);
+      setCollections((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      notify('Removed from collection', resource?.title ?? collection.name);
+    } catch (error) {
+      setCollections(previous);
+      notify('Could not remove from collection', apiErrorMessage(error), 'error');
+    }
+  };
+
+  const handleCreateTag = async (input: { name: string; color?: string }) => {
+    try {
+      const tag = await createTagRequest(input);
+      setTags((current) => [...current, tag].sort((a, b) => a.name.localeCompare(b.name)));
+      notify('Tag created', tag.name);
+    } catch (error) {
+      notify('Could not create tag', apiErrorMessage(error), 'error');
+      throw error;
+    }
+  };
+
+  const handleUpdateTag = async (id: string, input: { name?: string; color?: string }) => {
+    const existing = tags.find((tag) => tag.id === id);
+    try {
+      const updated = await updateTagRequest(id, input);
+      setTags((current) =>
+        current
+          .map((tag) => (tag.id === id ? updated : tag))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      if (existing && input.name && existing.name !== updated.name) {
+        setResources((current) =>
+          current.map((resource) => ({
+            ...resource,
+            tags: resource.tags.map((name) => (name === existing.name ? updated.name : name)),
+          })),
+        );
+      }
+      notify('Tag updated', updated.name);
+    } catch (error) {
+      notify('Could not update tag', apiErrorMessage(error), 'error');
+      throw error;
+    }
+  };
+
+  const handleDeleteTag = async (id: string) => {
+    const existing = tags.find((tag) => tag.id === id);
+    try {
+      await deleteTagRequest(id);
+      setTags((current) => current.filter((tag) => tag.id !== id));
+      if (existing) {
+        setResources((current) =>
+          current.map((resource) => ({
+            ...resource,
+            tags: resource.tags.filter((name) => name !== existing.name),
+          })),
+        );
+      }
+      notify('Tag deleted', existing?.name ?? 'Tag');
+    } catch (error) {
+      notify('Could not delete tag', apiErrorMessage(error), 'error');
+      throw error;
     }
   };
 
@@ -323,16 +485,28 @@ export default function Desktop() {
   const closeMenus = () => {
     setDesktopMenu(null);
     setFolderMenu(null);
+    setCollectionMenu(null);
   };
 
   const handleDesktopContextMenu = (event: React.MouseEvent) => {
     setFolderMenu(null);
+    setCollectionMenu(null);
     setDesktopMenu({ x: event.clientX, y: event.clientY });
   };
 
   const handleFolderContextMenu = (folder: WorkspaceFolder, event: React.MouseEvent) => {
     setDesktopMenu(null);
+    setCollectionMenu(null);
     setFolderMenu({ folder, x: event.clientX, y: event.clientY });
+  };
+
+  const handleCollectionContextMenu = (
+    collection: WorkspaceCollection,
+    event: React.MouseEvent,
+  ) => {
+    setDesktopMenu(null);
+    setFolderMenu(null);
+    setCollectionMenu({ collection, x: event.clientX, y: event.clientY });
   };
 
   const applyLayoutCommand = (kind: 'sort' | 'reset') => {
@@ -344,30 +518,45 @@ export default function Desktop() {
   };
 
   const openFolderDialog = (mode: 'rename' | 'delete', folder: WorkspaceFolder) => {
-    setFolderDialog({ mode, folder });
+    setDialog({ mode, kind: 'folder', id: folder.id, name: folder.name });
     setDialogName(folder.name);
   };
 
-  const submitFolderDialog = async () => {
-    const dialog = folderDialog;
-    if (!dialog || dialogBusy) return;
+  const openCollectionDialog = (mode: 'rename' | 'delete', collection: WorkspaceCollection) => {
+    setDialog({ mode, kind: 'collection', id: collection.id, name: collection.name });
+    setDialogName(collection.name);
+  };
 
-    if (dialog.mode === 'rename') {
+  const submitDialog = async () => {
+    const current = dialog;
+    if (!current || dialogBusy) return;
+
+    if (current.mode === 'rename') {
       const name = dialogName.trim();
-      if (!name || name === dialog.folder.name) {
-        setFolderDialog(null);
+      if (!name || name === current.name) {
+        setDialog(null);
         return;
       }
       setDialogBusy(true);
       try {
-        const updated = await updateFolderRequest(dialog.folder.id, { name });
-        setFolders((current) =>
-          current.map((item) => (item.id === updated.id ? updated : item)),
-        );
-        notify('Folder renamed', updated.name);
-        setFolderDialog(null);
+        if (current.kind === 'folder') {
+          const updated = await updateFolderRequest(current.id, { name });
+          setFolders((items) => items.map((item) => (item.id === updated.id ? updated : item)));
+          notify('Folder renamed', updated.name);
+        } else {
+          const updated = await updateCollectionRequest(current.id, { name });
+          setCollections((items) =>
+            items.map((item) => (item.id === updated.id ? updated : item)),
+          );
+          notify('Collection renamed', updated.name);
+        }
+        setDialog(null);
       } catch (error) {
-        notify('Could not rename folder', apiErrorMessage(error), 'error');
+        notify(
+          current.kind === 'folder' ? 'Could not rename folder' : 'Could not rename collection',
+          apiErrorMessage(error),
+          'error',
+        );
       } finally {
         setDialogBusy(false);
       }
@@ -376,18 +565,35 @@ export default function Desktop() {
 
     setDialogBusy(true);
     try {
-      await deleteFolderRequest(dialog.folder.id);
-      setFolders((current) => current.filter((item) => item.id !== dialog.folder.id));
-      setResources((current) =>
-        current.map((item) =>
-          item.folderId === dialog.folder.id ? { ...item, folderId: '' } : item,
-        ),
-      );
-      setReloadKey((key) => key + 1);
-      notify('Folder deleted', dialog.folder.name);
-      setFolderDialog(null);
+      if (current.kind === 'folder') {
+        await deleteFolderRequest(current.id);
+        setFolders((items) => items.filter((item) => item.id !== current.id));
+        setResources((items) =>
+          items.map((item) => (item.folderId === current.id ? { ...item, folderId: '' } : item)),
+        );
+        setReloadKey((key) => key + 1);
+        notify('Folder deleted', current.name);
+      } else {
+        await deleteCollectionRequest(current.id);
+        setCollections((items) => items.filter((item) => item.id !== current.id));
+        for (const item of windows) {
+          if (
+            item.app === 'finder' &&
+            item.finder?.type === 'collection' &&
+            item.finder.id === current.id
+          ) {
+            navigate(item.id, { type: 'smart', id: 'all' });
+          }
+        }
+        notify('Collection deleted', current.name);
+      }
+      setDialog(null);
     } catch (error) {
-      notify('Could not delete folder', apiErrorMessage(error), 'error');
+      notify(
+        current.kind === 'folder' ? 'Could not delete folder' : 'Could not delete collection',
+        apiErrorMessage(error),
+        'error',
+      );
     } finally {
       setDialogBusy(false);
     }
@@ -450,6 +656,32 @@ export default function Desktop() {
           icon: Trash2,
           danger: true,
           onSelect: () => openFolderDialog('delete', folderMenu.folder),
+        },
+      ]
+    : [];
+
+  const collectionMenuItems: ContextMenuEntry[] = collectionMenu
+    ? [
+        {
+          id: 'open-collection',
+          label: 'Open collection',
+          icon: Layers,
+          onSelect: () =>
+            newFinderWindow({ type: 'collection', id: collectionMenu.collection.id }),
+        },
+        { type: 'divider' },
+        {
+          id: 'rename-collection',
+          label: 'Rename…',
+          icon: Pencil,
+          onSelect: () => openCollectionDialog('rename', collectionMenu.collection),
+        },
+        {
+          id: 'delete-collection',
+          label: 'Delete collection',
+          icon: Trash2,
+          danger: true,
+          onSelect: () => openCollectionDialog('delete', collectionMenu.collection),
         },
       ]
     : [];
@@ -544,6 +776,8 @@ export default function Desktop() {
                   navigationKey={item.finderKey}
                   resources={resources}
                   folders={folders}
+                  tags={tags}
+                  collections={collections}
                   loading={loadState === 'loading'}
                   error={loadState === 'error' ? loadError : ''}
                   compact={compact}
@@ -555,6 +789,15 @@ export default function Desktop() {
                   onCreateFolder={handleCreateFolder}
                   onMoveResource={handleMoveResource}
                   onFolderContextMenu={handleFolderContextMenu}
+                  onCreateCollection={handleCreateCollection}
+                  onCollectionContextMenu={handleCollectionContextMenu}
+                  onDropToCollection={(resourceId, collectionId) =>
+                    void handleDropToCollection(resourceId, collectionId)
+                  }
+                  onRemoveFromCollection={(collectionId, resourceId) =>
+                    void handleRemoveFromCollection(collectionId, resourceId)
+                  }
+                  onSearchResources={queryResources}
                 />
               ) : item.app === 'notes' ? (
                 <NotesWindow
@@ -586,6 +829,10 @@ export default function Desktop() {
                   onRefresh={refresh}
                   onOpenFinder={openNewFinder}
                   onNewSave={() => openSave()}
+                  tags={tags}
+                  onCreateTag={handleCreateTag}
+                  onUpdateTag={handleUpdateTag}
+                  onDeleteTag={handleDeleteTag}
                 />
               )}
             </Window>
@@ -637,17 +884,26 @@ export default function Desktop() {
         />
       )}
 
+      {collectionMenu && (
+        <ContextMenu
+          x={collectionMenu.x}
+          y={collectionMenu.y}
+          items={collectionMenuItems}
+          onClose={closeMenus}
+        />
+      )}
+
       <AnimatePresence>
-        {folderDialog && (
+        {dialog && (
           <motion.div
-            key="folder-dialog"
+            key="item-dialog"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.14 }}
             className="pointer-events-auto absolute inset-0 z-[110] flex items-center justify-center bg-app-ink/30 p-4 backdrop-blur-[2px]"
             onPointerDown={(event) => {
-              if (event.target === event.currentTarget && !dialogBusy) setFolderDialog(null);
+              if (event.target === event.currentTarget && !dialogBusy) setDialog(null);
             }}>
             <motion.form
               initial={{ scale: 0.96, y: 10 }}
@@ -656,17 +912,17 @@ export default function Desktop() {
               transition={{ type: 'spring', stiffness: 420, damping: 30 }}
               onSubmit={(event) => {
                 event.preventDefault();
-                void submitFolderDialog();
+                void submitDialog();
               }}
               className="w-[min(360px,calc(100vw-32px))] rounded-2xl border border-app-border/15 bg-app-panel p-4 shadow-2xl">
               <div className="flex items-start gap-2.5">
                 <span
                   className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-                    folderDialog.mode === 'delete'
+                    dialog.mode === 'delete'
                       ? 'bg-brand-berry-500/15 text-brand-berry-600 dark:text-brand-coral-300'
                       : 'bg-app-accent/15 text-app-accent'
                   }`}>
-                  {folderDialog.mode === 'delete' ? (
+                  {dialog.mode === 'delete' ? (
                     <Trash2 className="h-4 w-4" />
                   ) : (
                     <Pencil className="h-4 w-4" />
@@ -674,23 +930,33 @@ export default function Desktop() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <h3 className="text-[13px] font-bold text-app-text">
-                    {folderDialog.mode === 'delete' ? 'Delete this folder?' : 'Rename folder'}
+                    {dialog.mode === 'delete'
+                      ? dialog.kind === 'folder'
+                        ? 'Delete this folder?'
+                        : 'Delete this collection?'
+                      : dialog.kind === 'folder'
+                        ? 'Rename folder'
+                        : 'Rename collection'}
                   </h3>
                   <p className="mt-0.5 text-[10.5px] leading-relaxed text-app-muted">
-                    {folderDialog.mode === 'delete'
-                      ? `“${folderDialog.folder.name}” will be removed. Saves inside it stay in your archive.`
-                      : 'Give this folder a name that fits what you keep in it.'}
+                    {dialog.mode === 'delete'
+                      ? dialog.kind === 'folder'
+                        ? `“${dialog.name}” will be removed. Saves inside it stay in your archive.`
+                        : `“${dialog.name}” will be removed. The saves themselves stay in your archive.`
+                      : dialog.kind === 'folder'
+                        ? 'Give this folder a name that fits what you keep in it.'
+                        : 'Choose a name that describes this collection.'}
                   </p>
                 </div>
               </div>
 
-              {folderDialog.mode === 'rename' && (
+              {dialog.mode === 'rename' && (
                 <input
                   autoFocus
                   value={dialogName}
                   onChange={(event) => setDialogName(event.target.value)}
                   maxLength={60}
-                  aria-label="Folder name"
+                  aria-label="Name"
                   className="mt-3 w-full rounded-lg border border-app-border/15 bg-app-card/70 px-2.5 py-2 text-[11.5px] font-medium text-app-text outline-none focus:border-app-accent/50"
                 />
               )}
@@ -699,7 +965,7 @@ export default function Desktop() {
                 <button
                   type="button"
                   disabled={dialogBusy}
-                  onClick={() => setFolderDialog(null)}
+                  onClick={() => setDialog(null)}
                   className="rounded-lg border border-app-border/15 px-2.5 py-1.5 text-[11px] font-semibold text-app-muted transition-colors hover:bg-app-hover/5 disabled:opacity-50">
                   Cancel
                 </button>
@@ -707,16 +973,16 @@ export default function Desktop() {
                   type="submit"
                   disabled={
                     dialogBusy ||
-                    (folderDialog.mode === 'rename' && dialogName.trim().length === 0)
+                    (dialog.mode === 'rename' && dialogName.trim().length === 0)
                   }
                   className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-white transition-transform disabled:opacity-50 ${
-                    folderDialog.mode === 'delete'
+                    dialog.mode === 'delete'
                       ? 'bg-brand-berry-500 hover:-translate-y-0.5'
                       : 'bg-app-accent hover:-translate-y-0.5'
                   }`}>
                   {dialogBusy
                     ? 'Working…'
-                    : folderDialog.mode === 'delete'
+                    : dialog.mode === 'delete'
                       ? 'Delete'
                       : 'Save name'}
                 </button>

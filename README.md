@@ -3,6 +3,7 @@
 [![NestJS](https://img.shields.io/badge/Backend-NestJS-E0234E?logo=nestjs&logoColor=white)](https://nestjs.com/)
 [![React](https://img.shields.io/badge/Frontend-React%20%2B%20Vite-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Prisma](https://img.shields.io/badge/ORM-Prisma-2D3748?logo=prisma&logoColor=white)](https://www.prisma.io/)
 [![TypeScript](https://img.shields.io/badge/Language-TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Chrome Extension](https://img.shields.io/badge/Extension-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/mv3/intro/)
 [![Tailwind CSS](https://img.shields.io/badge/UI-Tailwind%20CSS-38B2AC?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
@@ -13,149 +14,217 @@
 
 ---
 
-## 📌 Project Overview
+## Project Overview
 
-The modern internet is abundant with valuable resources—articles, technical documentation, research papers, YouTube videos, and repositories—scattered across ephemeral browser bookmarks, messaging apps, and fragmented notes. Conventional bookmarks only store fragile URLs that suffer from **link rot** (when target websites change or shut down).
+Arcivo is a full-stack personal internet archive and knowledge workspace. After signing in, users land on a macOS-inspired desktop with a menu bar, magnifying dock, movable/minimizable windows, desktop icons, and a Finder-style explorer. Saved resources live in folders, can be tagged, favorited, collected into curated lists, annotated with markdown notes, searched with ranked full-text search, and filtered server-side by type, folder, tag, and favorite status.
 
-**Arcivo** is a full-stack personal internet archive and digital knowledge-management workspace featuring:
-1. **Universal Archival & Reader Snapshots:** Captures rich Open Graph metadata and preserves clean reader-mode text snapshots so content remains preserved even if original links vanish.
-2. **Dedicated Metadata Adapters:** Deep integrations with the YouTube Data API v3, Google Books API, Open Library, and GitHub API for specialized resource cards.
-3. **macOS-Inspired Desktop Workspace:** Clean, desktop-grade UX complete with a frosted-glass menu bar, interactive dock, Finder-style folder explorer, and customizable resource views.
-4. **Integrated Markdown Note-Taker:** Link contextual notes and study annotations directly to archived resources.
-5. **Companion Browser Extension (Manifest V3):** One-click quick-archival directly from the browser into designated Arcivo folders and tags.
-6. **AI-Assisted Knowledge Extraction:** Automatic 3-bullet takeaway summaries and smart tag suggestions via the Google Gemini API.
+### Implemented Features
+- **macOS-style desktop:** menu bar, magnifying dock, animated window manager (focus, genie minimize, zoom, compact breakpoint), persisted desktop icons with drag layout, folder/collection/desktop context menus, Spotlight (`⌘K`/`⌘Space`), keyboard shortcuts.
+- **Finder explorer:** smart views (All Saves, Liked, Recent, Notes), library kinds, folders, **Collections** (create inline, drag saves in, remove saves, rename/delete via context menu), grid/list layouts, sorting.
+- **Search & filters:** debounced server-side search (`GET /resources?q=...`) with relevance ranking, fuzzy/prefix matching, note/tag/folder-name matching; filter popover for **type, tags (AND), folder, Liked only**; active filter pills; sort by relevance/newest/oldest/title.
+- **Complete CRUD for 6 entities:** Resources, Folders, Notes (standalone + resource-linked), Tags, Collections (+ ordered items), Favorites.
+- **Metadata enrichment on save:** Open Graph scraper via Cheerio; Open Library and Google Books book adapters; YouTube Data API v3 when a key is configured (with thumbnail fallback otherwise).
+- **Appearance & account:** light/dark theme, hue/preset accents, wallpapers + custom wallpaper upload, reduced-motion support, profile name/username/avatar upload, password change, account dropdown with Log Out.
+- **Notes app:** standalone markdown notes window with CRUD, plus notes attached to resources.
+- **Chrome extension (MV3):** email/password sign-in, session storage, save the active tab into a folder with tags; shared backend with the web app.
+- **Demo account:** `demo@arcivo.app` / `Demo1234!` (also shows on the `/auth` page).
+
+### Not Implemented (honest status)
+- Google Gemini AI summaries/tags are **not implemented**; `aiSummary` is an empty array and the UI shows an empty state.
+- Reader-mode snapshots (`@mozilla/readability`) are **not implemented**; `hasSnapshot` is always `false`.
+- Google Sign-In is fully wired in API/web, but requires a real OAuth client ID. Without `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` the API returns `503` for `/auth/google` and the web button is disabled with a setup hint.
+- YouTube Data API v3 only runs when `YOUTUBE_API_KEY` is set; otherwise links use a deterministic thumbnail and title/description fallback.
+
+See [docs/SPRINT_PLAN.md](docs/SPRINT_PLAN.md) for the full iteration plan, ownership, status and deferred backlog.
 
 ---
 
-## 🏗️ Monorepo Architecture
-
-Arcivo is organized as a unified single repository (monorepo) using npm/pnpm workspaces:
+## Monorepo Architecture
 
 ```
 Arcivo/
 ├── apps/
-│   ├── api/                 # NestJS Backend API & Scraper Engine
+│   ├── api/                      # NestJS REST API + metadata scraper
+│   │   ├── prisma/
+│   │   │   ├── schema.prisma     # User, Folder, Resource, Note, Tag, ResourceTag, Collection, CollectionItem
+│   │   │   └── migrations/       # 6 migrations incl. FTS/trigram/planner indexes + collections
 │   │   ├── src/
 │   │   │   ├── modules/
-│   │   │   │   ├── auth/         # JWT Auth & Extension Token service
-│   │   │   │   ├── resources/    # Archival CRUD, Reader Snapshots, Favorites
-│   │   │   │   ├── scraper/      # Universal OG Scraper + YouTube & Books Adapters
-│   │   │   │   ├── folders/      # Hierarchical Folder Management
-│   │   │   │   ├── notes/        # Markdown Notes & Resource Linkage
-│   │   │   │   ├── tags/         # Categorization & Collections
-│   │   │   │   ├── search/       # PostgreSQL Full-Text Search
-│   │   │   │   └── ai/           # Gemini API Summarizer
-│   │   │   └── database/         # Prisma/TypeORM Schema & Migrations
-│   │   └── package.json
+│   │   │   │   ├── auth/         # Register/login/refresh/me/profile/password/extension token
+│   │   │   │   ├── folders/      # Folder CRUD + default starter folders
+│   │   │   │   ├── resources/    # Resource CRUD, ranked search, filters, metadata enrichment
+│   │   │   │   ├── notes/        # Standalone/linked note CRUD
+│   │   │   │   ├── tags/         # Tag CRUD with counts
+│   │   │   │   ├── collections/  # Collection CRUD + ordered items
+│   │   │   │   ├── favorites/    # Favorites list/add/remove
+│   │   │   │   ├── search/       # Combined resource + note search with excerpts
+│   │   │   │   └── scraper/      # Open Graph, Open Library, Google Books, YouTube adapter
+│   │   │   └── database/         # PrismaService
+│   │   └── test/                 # Vitest E2E specs (app, auth, resources, notes/profile, search-crud)
 │   │
-│   ├── web/                 # React 18+ Frontend (Vite + Tailwind CSS)
-│   │   ├── src/
-│   │   │   ├── components/
-│   │   │   │   ├── macos/        # MenuBar, Dock, FinderSidebar, GlassWindow
-│   │   │   │   ├── explorer/     # ResourceCard, FolderGrid, ViewToggle
-│   │   │   │   ├── saver/        # QuickArchiveModal, URLPreviewCard
-│   │   │   │   └── notes/        # MarkdownEditor, SplitNoteView
-│   │   │   ├── hooks/            # Custom React hooks & API mutations
-│   │   │   ├── store/            # Zustand global state management
-│   │   │   └── pages/            # Desktop Workspace, Login, ResourceDetail
-│   │   └── package.json
+│   ├── web/                      # React 18 + Vite + Tailwind + Motion frontend
+│   │   └── src/
+│   │       ├── desktop/          # Desktop, Finder, SettingsWindow, NotesWindow, Dock, MenuBar, Window, Spotlight, ContextMenu
+│   │       ├── components/       # workspace ResourceCard/Drawer/SaveModal, auth, ui, welcome
+│   │       ├── data/             # workspace types/palette/labels
+│   │       ├── hooks/            # appearance, theme
+│   │       ├── lib/              # axios client + typed resource/folder/tag/collection/favorite/search calls
+│   │       ├── pages/            # WelcomePage, AuthPage
+│   │       └── store/            # Zustand auth store
 │   │
-│   └── extension/           # Chrome Companion Extension (Manifest V3)
-│       ├── manifest.json         # Extension configuration & permissions
-│       ├── popup/                # Popup UI: active tab detection, folder selection
-│       ├── background/           # Service worker for API authentication & sync
-│       └── package.json
+│   └── extension/                # Chrome Extension (Manifest V3)
+│       └── src/
+│           ├── background/       # service worker
+│           ├── content/          # content script bridge
+│           ├── popup/            # login + save UI
+│           └── lib/              # API client + chrome.storage session
 │
-├── docker-compose.yml       # Local PostgreSQL database container
-├── package.json             # Root workspace scripts
-└── README.md
+├── docs/SPRINT_PLAN.md
+├── docker-compose.yml            # PostgreSQL 16 (arcivo-postgres)
+└── package.json                  # npm workspaces scripts
 ```
 
 ---
 
-## 🛠️ Tech Stack
+## Tech Stack
 
-| Layer | Technology | Rationale |
+| Layer | Technology | Notes |
 | :--- | :--- | :--- |
-| **Backend** | NestJS (Node.js / TypeScript) | Enterprise architecture, modular dependency injection, robust validation pipes. |
-| **Database** | PostgreSQL | Relational integrity, JSONB support for rich metadata, built-in full-text search. |
-| **ORM / Query** | Prisma or TypeORM | Type-safe migrations, auto-generated TypeScript types, efficient relations. |
-| **Frontend** | React + TypeScript (Vite) | Lightning-fast HMR, component reusability, high performance. |
-| **Styling** | Tailwind CSS + Lucide Icons | macOS-style frosted glassmorphism (`backdrop-blur`), fluid grid/flex layouts. |
-| **Extension** | Chrome Manifest V3 | Standard modern browser extension API, activeTab permissions, local storage sync. |
-| **Scraper** | Cheerio + Readability | High-throughput server-side Open Graph parsing and clean article body extraction. |
-| **AI Integration** | Google Gemini 1.5 Flash | Free, high-speed automated summarization and intelligent tag generation. |
+| **Backend** | NestJS 11 + TypeScript | Modular controllers/services/DTO validation via `class-validator`. |
+| **Database** | PostgreSQL 16 (Docker) | Full-text search, `pg_trgm`, GIN + B-tree indexes, relational integrity. |
+| **ORM / Migrations** | Prisma 6 | Type-safe client; SQL migrations checked into `apps/api/prisma/migrations`. |
+| **Frontend** | React 18 + Vite 6 + TypeScript | Lazy-loaded workspace, Zustand auth, Axios client with refresh retry. |
+| **Styling / Motion** | Tailwind CSS + Lucide + Motion | Palette anchored in sage `#96B49E`, cream `#FFCEAB`, coral `#FF847C`, raspberry `#E84A5F`, ink `#2A363B`; reduced-motion respected. |
+| **Scraping** | Axios + Cheerio | Open Graph tags, Open Library API, Google Books API, YouTube Data API v3 (key-gated). |
+| **Extension** | Chrome Manifest V3 | Popup + background service worker + content script. |
+| **Tests** | Vitest + Supertest + SWC | 11 unit tests, 47 E2E tests. |
 
 ---
 
-## 📊 24 CRUD Operations Matrix
-
-Arcivo exceeds academic requirements by supporting 24 distinct CRUD operations across 6 core entities:
+## 24 CRUD Operations Matrix
 
 | Entity | Create | Read | Update | Delete |
 | :--- | :--- | :--- | :--- | :--- |
-| **Archive Resource** | Save URL with scraped metadata | View card, detail view, reader mode | Edit title, description, folder | Remove / move to Trash |
-| **Folder** | Create folder with custom color/icon | Browse folder tree & view contents | Rename, recolor, move folder | Delete folder (cascade/preserve) |
-| **Note** | Create standalone or linked note | View note with rendered markdown | Update title, content, or linkage | Delete note |
-| **Tag** | Create colored tag | Filter resources by tag | Rename tag | Delete tag & unlink |
-| **Collection** | Create multi-resource collection | View curated collection feed | Add/remove items, update meta | Delete collection |
-| **Favorite** | Star resource as favorite | View favorites feed | Toggle favorite status | Unfavorite |
+| **Resource** | `POST /resources` (scrapes/enriches metadata) | `GET /resources`, `GET /resources/:id` | `PATCH /resources/:id` (title, description, type, folder, tags, favorite, note) | `DELETE /resources/:id` |
+| **Folder** | `POST /folders` | `GET /folders` (with counts) | `PATCH /folders/:id` (name, color, description) | `DELETE /folders/:id` (resources unfiled) |
+| **Note** | `POST /notes` or `note` field on resource | `GET /notes` or resource `note` | `PATCH /notes/:id` | `DELETE /notes/:id` |
+| **Tag** | `POST /tags` (auto-created on save too) | `GET /tags` (with counts) | `PATCH /tags/:id` (rename/recolor) | `DELETE /tags/:id` (unlinks from resources) |
+| **Collection** | `POST /collections` (+ optional `resourceIds`) | `GET /collections`, `GET /collections/:id` | `PATCH /collections/:id`; add/remove items via `POST /:id/items`, `DELETE /:id/items/:resourceId` | `DELETE /collections/:id` |
+| **Favorite** | `POST /favorites/:resourceId` | `GET /favorites` (+ `GET /resources?favorite=true`) | `PATCH /resources/:id { isFavorite }` (or `POST /favorites/:resourceId`) | `DELETE /favorites/:resourceId` |
+
+All operations are scoped to the authenticated user; cross-account reads/writes return `404` and duplicate tag/collection names return `409`.
 
 ---
 
-## 🔌 API Directory
+## Search, Indexing & Filters
 
-### External APIs & Adapters
-* **Universal OG Scraper:** Built-in server parser using `cheerio` extracting `og:title`, `og:image`, `og:description`, author, and favicon.
-* **Reader Snapshot Engine:** Built-in `@mozilla/readability` extracting clean article bodies for offline preservation.
-* **YouTube Data API v3:** Fetches video duration, creator channel, high-res thumbnails, and embed data for `youtube.com` / `youtu.be` links.
-* **Google Books & Open Library APIs:** Extracts book covers, publication metadata, and authors for literature and research citations.
-* **Google Gemini AI API:** Provides 1-click 3-bullet takeaway summaries and suggested tags.
+Migration `apps/api/prisma/migrations/20261219090000_search_tags_collections/migration.sql` adds:
 
-### Internal REST Endpoints
+- **Generated full-text columns**
+  - `resources.search_vector` = weighted `tsvector` (title `A`, description `B`, ai_summary `B`, url `C`).
+  - `notes.search_vector` = weighted `tsvector` (title `A`, content_markdown `B`).
+  - Stored generated columns stay in sync automatically on writes.
+- **GIN full-text indexes** on both `search_vector` columns.
+- **Trigram fuzzy/partial indexes** (`pg_trgm`): `resources.title`, `resources.description`, `resources.url`, `tags.name`, `notes.title`.
+- **Planner B-tree indexes**: `(user_id, created_at DESC)`, `(user_id, folder_id)`, `(user_id, resource_type)`, `(user_id, is_favorite)`, `(user_id, is_archived)` on resources; `(user_id, updated_at DESC)` on notes; `user_id` on tags/folders; unique `(user_id, name)` on tags/collections.
+- **Collections tables** `collections`, `collection_items` with cascading foreign keys and ordered positions.
 
-#### Authentication (`/api/v1/auth`)
-All protected routes expect `Authorization: Bearer <token>`.
+### Query Parameters for `GET /api/v1/resources`
 
-* `POST /register` — User registration with bcrypt-hashed passwords (returns user + tokens).
-* `POST /login` — Email/password login returning Access & Refresh tokens.
-* `POST /google` — Google sign-in via a Google Identity Services ID token (`credential`).
-* `POST /refresh` — Exchange a refresh token for a fresh access token pair.
-* `GET  /me` — Authenticated profile.
-* `POST /extension-token` — Generate a long-lived (90d) token for the Chrome extension; accepted by the same JWT guard as access tokens.
+| Param | Type | Behaviour |
+| :--- | :--- | :--- |
+| `q` | string (≤120) | Ranked full-text + fuzzy search. Ranking = `ts_rank_cd(search_vector, websearch_to_tsquery('english', q)) + similarity(title, q)`; also matches `ILIKE` across title/description/url/tag name/note title+body/folder name. Falls back to Prisma `contains` if raw SQL fails. |
+| `type` | ResourceType enum (case-insensitive) | `ARTICLE`, `VIDEO`, `BOOK`, `PAPER`, `CODE`, `THREAD`, `GENERAL` |
+| `folderId` | UUID | Resources in that folder (ownership validated on writes). |
+| `favorite` | boolean (`true`/`false`) | Filter liked state. |
+| `tags` | comma-separated names | **AND** semantics: every listed tag must be attached. |
+| `anyTags` | comma-separated names | **OR** semantics: at least one listed tag. |
+| `sort` | `newest` (default), `oldest`, `title`, `relevance` | When `q` is present the default is relevance ranking; explicit `newest`/`oldest`/`title` overrides ranking order. |
+| `limit` | integer 1–200 (default 200) | Max rows returned. |
 
-Token types are encoded in the JWT `type` claim (`access`, `refresh`, `extension`). Refresh tokens are only accepted by `/auth/refresh`; extension tokens authenticate like access tokens but skip the browser refresh cycle.
-
-#### Resources (`/api/v1/resources`)
-All endpoints are scoped to the authenticated user (access or extension tokens).
-
-* `GET  /` — List resources. Query params: `q`, `folderId`, `favorite=true`, `sort=newest|oldest|title`.
-* `POST /` — Archive a resource. Accepts `url`, optional `title`, `description`, `resourceType`, `folderId`, `tags[]`, and `note`. Derives kind, title, and reading time when omitted.
-* `GET  /:id` — Resource detail with folder, tags, latest note, and AI takeaways.
-* `PATCH /:id` — Update title, description, favorite state, folder (or `folderId: null` to unfile), tags, note, or resource type.
-* `DELETE /:id` — Permanently remove a resource.
-
-#### Folders (`/api/v1/folders`)
-* `GET  /` — List folders ordered by `sortOrder`, including resource counts.
-* `POST /` — Create a folder with name, optional color, and description.
-
-New accounts start with four folders: Research, University, Web Development, and Inspiration.
-
-#### Notes
-Notes are created and updated through the resource `note` field. The workspace Notes tab is derived from resources that have an attached note; standalone notes CRUD is planned.
-* `DELETE /:id` — Delete note.
-
-#### Tags (`/api/v1/tags`)
-* `POST /` — Create a tag.
-* `GET  /` — List tags with usage statistics.
-* `DELETE /:id` — Delete tag.
-
-#### Search (`/api/v1/search`)
-* `GET /?q={query}` — PostgreSQL full-text search across titles, descriptions, notes, and snapshots.
+`GET /api/v1/search?q=...` returns `{ query, resources, notes }` where resource results follow the same filters/ranking and notes are ranked via `notes.search_vector` + `ILIKE` with plain-text excerpts.
 
 ---
 
-## 🗄️ Database Entity-Relationship Diagram (ERD)
+## External Metadata APIs
+
+| Integration | Endpoint / Library | Trigger | Status |
+| :--- | :--- | :--- | :--- |
+| Universal Open Graph | Cheerio fetch of target URL (`og:title`, `og:description`, `og:image`, `<title>`) | Any URL on resource create; fast favicon service URL | ✅ Live (best-effort, 6 s timeout, skipped under `NODE_ENV=test`) |
+| Open Library Books API | `https://openlibrary.org/api/books?bibkeys=ISBN:{isbn}&format=json&jscmd=data` | ISBN in URL path/query on `openlibrary.org`, `books.google`, `goodreads` | ✅ Live (tried first) |
+| Google Books API | `https://www.googleapis.com/books/v1/volumes` | Same ISBN URLs when Open Library misses; `books.google` volume `id` URLs | ✅ Live (optional `GOOGLE_BOOKS_API_KEY`) |
+| YouTube Data API v3 | `https://www.googleapis.com/youtube/v3/videos` (`snippet,contentDetails`) | `youtube.com` / `youtu.be` links | ✅ Implemented, **key-gated** by `YOUTUBE_API_KEY`; falls back to `img.youtube.com` thumbnail + title when key is absent |
+| Google Gemini AI | — | — | ❌ Not implemented (see Backlog) |
+| Readability snapshots | — | — | ❌ Not implemented (see Backlog) |
+
+Scraped `thumbnailUrl` and `faviconUrl` are stored on `Resource` and returned by the API. Metadata enrichment runs on create only and is best-effort: scrape failures never block saving.
+
+---
+
+## REST API Directory (`/api/v1`)
+
+All routes except `/auth/register`, `/auth/login`, `/auth/google`, `/auth/refresh` require `Authorization: Bearer <access-or-extension-token>`.
+
+### Authentication (`/auth`)
+- `POST /register` — `{ email, password, fullName }` → user + access/refresh tokens.
+- `POST /login` — `{ email, password }` → user + tokens.
+- `POST /google` — Google ID token exchange (`503` if `GOOGLE_CLIENT_ID` missing).
+- `POST /refresh` — `{ refreshToken }` → rotated token pair.
+- `GET /me` — current profile.
+- `PATCH /profile` — `{ fullName?, username?, avatarUrl? }` (username uniqueness `409`, unsafe avatar URLs `400`).
+- `PATCH /password` — `{ currentPassword?, newPassword }` (Google-only accounts may omit current password; wrong current password `401`).
+- `POST /extension-token` — long-lived (default 90 d) extension JWT accepted by the same auth guard.
+
+Token claims include `type` (`access` | `refresh` | `extension`); refresh tokens are accepted only by `/auth/refresh`.
+
+### Resources (`/resources`)
+- `GET /` — list/search/filter with query params above; returns resources with folder, tags, latest note, reading time, `thumbnailUrl`, `faviconUrl`, `hasSnapshot`, `aiSummary`.
+- `POST /` — `{ url, title?, description?, resourceType?, folderId?, tags?, note? }` → creates resource, upserts tags, optional note, enriches metadata. Invalid URL `400`; unknown folder `404`.
+- `GET /:id` — resource detail (`404` if not owned).
+- `PATCH /:id` — update title, description, resourceType, folderId (or `null` to unfile), tags, note, isFavorite.
+- `DELETE /:id` — permanently delete (`{ deleted: true }`).
+
+### Folders (`/folders`)
+- `GET /` — list folders with resource counts (new users receive Research, University, Web Development, Inspiration).
+- `POST /` — `{ name, color?, description? }`.
+- `PATCH /:id` — rename/recolor/update description.
+- `DELETE /:id` — delete folder; resources inside become unfiled.
+
+### Notes (`/notes`)
+- `GET /` — list notes (newest updated first), optionally filtered by `resourceId`.
+- `POST /` — `{ title?, contentMarkdown?, resourceId? }` (standalone or linked).
+- `PATCH /:id` — update title, markdown, or resource link (`resourceId: null` unlinks).
+- `DELETE /:id`.
+
+### Tags (`/tags`)
+- `GET /` — list tags with usage counts, ordered by name.
+- `POST /` — `{ name, color? }`; name trimmed/lowercased/whitespace-collapsed; duplicate `409`; default color `#96B49E`.
+- `PATCH /:id` — `{ name?, color? }`; duplicate `409`.
+- `DELETE /:id` — delete tag and unlink it from resources.
+
+### Collections (`/collections`)
+- `GET /` — list collections with ordered items and count.
+- `POST /` — `{ name, description?, color?, icon?, resourceIds? }`; duplicate name `409`; foreign resource `404`; items stored in given order.
+- `GET /:id` — one collection with items.
+- `PATCH /:id` — `{ name?, description?, color?, icon? }`.
+- `DELETE /:id`.
+- `POST /:id/items` — `{ resourceId }` adds an item at the end (idempotent if already present).
+- `DELETE /:id/items/:resourceId` — removes an item.
+
+### Favorites (`/favorites`)
+- `GET /` — liked resources (newest first).
+- `POST /:resourceId` — mark favorite.
+- `DELETE /:resourceId` — remove favorite.
+
+### Search (`/search`)
+- `GET /?q=...` — `{ query, resources, notes }` combined ranked search; accepts the same filter params as `/resources`.
+
+### Validation / errors
+DTOs use `ValidationPipe` with `whitelist: true`, `transform: true`, `forbidNonWhitelisted: true`. Missing resources/folders/notes/tags/collections and cross-account access return `404`; validation errors `400`; conflicts `409`; auth failures `401`.
+
+---
+
+## Database Schema (ERD)
 
 ```mermaid
 erDiagram
@@ -163,10 +232,13 @@ erDiagram
     USERS ||--o{ RESOURCES : saves
     USERS ||--o{ NOTES : writes
     USERS ||--o{ TAGS : creates
+    USERS ||--o{ COLLECTIONS : curates
     FOLDERS ||--o{ RESOURCES : contains
     RESOURCES ||--o{ NOTES : references
     RESOURCES ||--o{ RESOURCE_TAGS : has
-    TAGS ||--o{ RESOURCE_TAGS : categorizes
+    TAGS ||--o{ RESOURCE_TAGS : labels
+    COLLECTIONS ||--o{ COLLECTION_ITEMS : contains
+    RESOURCES ||--o{ COLLECTION_ITEMS : included_in
 
     USERS {
         uuid id PK
@@ -175,52 +247,61 @@ erDiagram
         string google_id UK
         boolean email_verified
         string full_name
+        string username UK
         string avatar_url
         datetime created_at
     }
-
     FOLDERS {
         uuid id PK
         uuid user_id FK
-        uuid parent_id FK
         string name
         string color
-        string icon
-        datetime created_at
+        string description
     }
-
     RESOURCES {
         uuid id PK
         uuid user_id FK
         uuid folder_id FK
         string url
         string title
-        text description
+        string description
         string thumbnail_url
         string favicon_url
-        string resource_type
-        text content_snapshot
+        enum resource_type
+        int reading_minutes
         text ai_summary
         boolean is_favorite
-        datetime created_at
+        boolean is_archived
+        tsvector search_vector "generated, GIN indexed"
     }
-
     NOTES {
         uuid id PK
         uuid user_id FK
-        uuid resource_id FK
+        uuid resource_id FK "nullable for standalone notes"
         string title
         text content_markdown
-        datetime created_at
+        tsvector search_vector "generated, GIN indexed"
     }
-
     TAGS {
         uuid id PK
         uuid user_id FK
-        string name
-        string color
+        string name "unique per user, lowercase"
+        string color "default #96B49E"
     }
-
+    COLLECTIONS {
+        uuid id PK
+        uuid user_id FK
+        string name "unique per user"
+        string description
+        string color
+        string icon
+    }
+    COLLECTION_ITEMS {
+        uuid collection_id PK,FK
+        uuid resource_id PK,FK
+        int position
+        datetime added_at
+    }
     RESOURCE_TAGS {
         uuid resource_id PK,FK
         uuid tag_id PK,FK
@@ -229,98 +310,119 @@ erDiagram
 
 ---
 
-## 👥 Team Members & Responsibilities
+## Team Members & Responsibilities
 
 | Member | Roll Number | Primary Responsibility |
 | :--- | :--- | :--- |
-| **Haseeb Jalil** *(Lead)* | `241908` | Architecture, NestJS backend, DB schema & migrations, Scraper & YouTube/Books pipeline. |
-| **Taimur Sajid** | `241839` | Frontend Lead, macOS Desktop UI (Dock, MenuBar, FinderSidebar), Resource Card Explorer. |
-| **M. Uzair** | `241875` | Custom Note Taker module, Markdown editor integration, Resource Details modal, Tagging. |
-| **Sharuf Khan** | `231633` | Chrome Extension (Manifest V3), extension sync service, PostgreSQL full-text search, Deployment. |
+| **Haseeb Jalil** *(Lead)* | `241908` | Architecture, NestJS backend, Prisma schema/migrations, search & indexing, tags/collections/favorites modules, scraper & book/YouTube adapters, tests. |
+| **Taimur Sajid** | `241839` | Frontend lead, macOS desktop shell, Finder explorer/filters/collections UI, settings appearance, desktop icons, context menus. |
+| **M. Uzair** | `241875` | Standalone Notes app, markdown editing, resource detail drawer, tag management UI. |
+| **Sharuf Khan** | `231633` | Chrome Extension (Manifest V3), extension token sync, search endpoint/notes search, deployment. |
 
 ---
 
-## 🚀 Quick Start / Local Development
+## Quick Start
 
 ### 1. Prerequisites
-* Node.js v20+ (v24 supported)
-* PostgreSQL 15+ (or Docker)
-* Git
+- Node.js 20+ (tested on Node 24)
+- Docker Desktop / Docker Engine (for PostgreSQL 16)
+- Git
 
-### 2. Clone & Install Dependencies
+### 2. Install
 ```bash
 git clone https://github.com/hasbeejay/Arcivo.git
 cd Arcivo
 npm install
 ```
 
-### 3. Start Local PostgreSQL with Docker
+### 3. Start PostgreSQL
 ```bash
 docker compose up -d
 ```
+This starts `arcivo-postgres` on `localhost:5432` with user `arcivo_user`, password `arcivo_password`, database `arcivo_db`.
 
-### 4. Configure Environment Variables
+### 4. Environment Files
 ```bash
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env
 cp apps/extension/.env.example apps/extension/.env
 ```
-The defaults already match `docker-compose.yml`. Set the optional API keys if you need those integrations:
+Default values work locally. Optional keys:
 ```env
-DATABASE_URL="postgresql://arcivo_user:arcivo_password@localhost:5432/arcivo_db?schema=public"
-JWT_SECRET="arcivo-secret-key-change-in-production"
-JWT_REFRESH_SECRET="arcivo-refresh-secret-change-in-production"
-YOUTUBE_API_KEY="your-google-cloud-api-key"
-GEMINI_API_KEY="your-gemini-api-key"
-GOOGLE_CLIENT_ID=""
-PORT=4000
+# apps/api/.env
+GOOGLE_CLIENT_ID=""         # enables POST /auth/google
+VITE… (web) VITE_GOOGLE_CLIENT_ID=""  # must match GOOGLE_CLIENT_ID
+YOUTUBE_API_KEY=""          # enables YouTube Data API v3 metadata
+GOOGLE_BOOKS_API_KEY=""     # optional Google Books key (works without for public queries)
+GEMINI_API_KEY=""           # reserved; AI summaries not implemented
 ```
+Leave `NODE_ENV=test` unset for dev; under test runs metadata scraping is skipped so tests are offline/deterministic.
 
-#### Google Sign-In setup (optional)
-Email/password auth works with no extra configuration. To enable **Continue with Google**:
-
-1. Open the [Google Cloud Console credentials page](https://console.cloud.google.com/apis/credentials) and create an **OAuth client ID** of type **Web application**.
-2. Add an **Authorized JavaScript origin**: `http://localhost:5173` (add your deployed web URL later).
-3. Copy the client ID into both files:
-   * `apps/api/.env` → `GOOGLE_CLIENT_ID="..."`
-   * `apps/web/.env` → `VITE_GOOGLE_CLIENT_ID="..."`
-4. Restart the API and Vite dev server.
-
-Both values must be the same client ID. If `GOOGLE_CLIENT_ID` is unset, `POST /auth/google` returns `503` and the web UI disables the Google button with a setup hint. Google accounts are linked to existing email/password accounts by email, and the extension signs in with the same email/password account.
-
-### 5. Apply Database Migrations
+### 5. Migrate Database
 ```bash
-npm run prisma:migrate --workspace=apps/api
+cd apps/api
+npx prisma migrate deploy
+npx prisma generate
+cd ../..
 ```
-This creates the tables in the running PostgreSQL container and generates the Prisma client.
 
-### 6. Run the Applications
+### 6. Run Dev Servers
 ```bash
-# Start backend API (NestJS)
-npm run start:dev --workspace=apps/api
+# terminal 1 — NestJS API on http://localhost:4000/api/v1
+npm run dev:api
 
-# Start frontend web app (React + Vite)
-npm run dev --workspace=apps/web
+# terminal 2 — Vite web app on http://localhost:5173
+npm run dev:web
 ```
+Open `http://localhost:5173`, go to **Open workspace** / `/auth`, and sign in with the seeded demo account (`demo@arcivo.app` / `Demo1234!`) or register a new account.
 
-### 7. Load the Browser Extension
-1. Build the extension: `npm run build --workspace=apps/extension`.
-2. Open Google Chrome and navigate to `chrome://extensions/`.
-3. Toggle on **Developer mode** in the top right.
-4. Click **Load unpacked** and select the `apps/extension/dist` folder.
+> **Google Sign-In setup (optional):** create a Web OAuth client ID at Google Cloud Console, add `http://localhost:5173` as an authorized JavaScript origin, and set the same client ID in `apps/api/.env` (`GOOGLE_CLIENT_ID`) and `apps/web/.env` (`VITE_GOOGLE_CLIENT_ID`). Restart both servers.
 
-The popup signs in with your Arcivo email/password, stores a 90-day extension token in `chrome.storage.local`, and validates it against `GET /auth/me` on open. Signed-in users can archive the active tab to a real folder (`POST /resources` with title, folder, and tags); saved pages appear in the workspace immediately. Sign out from the popup header to clear the session. The API must be reachable at `http://localhost:4000` (already allowed in the manifest's `host_permissions`).
+### 7. Load the Chrome Extension
+1. Build: `npm run build --workspace=apps/extension`.
+2. Open `chrome://extensions`, enable **Developer mode**.
+3. **Load unpacked** → select `apps/extension/dist`.
+4. The popup signs in with email/password (or demo account), stores a 90-day extension token in `chrome.storage.local`, and archives the active tab to a folder with optional tags. The API must be reachable at `http://localhost:4000`.
 
 ---
 
-## ☁️ Deployment Strategy
+## Tests & Verification
 
-* **Database:** Hosted PostgreSQL on [Neon.tech](https://neon.tech) or [Supabase](https://supabase.com).
-* **Backend API:** Containerized NestJS deployment on [Render](https://render.com) or [Railway](https://railway.app).
-* **Frontend Web App:** Continuous deployment via [Vercel](https://vercel.com).
-* **Extension:** Pre-built distribution package ready for Chromium-based browsers.
+```bash
+# API unit tests (scraper helpers + adapters)
+npm test --workspace=apps/api
+
+# API E2E tests (requires Docker PostgreSQL running)
+npm run test:e2e --workspace=apps/api
+
+# Builds
+npm run build --workspace=apps/api
+npm run build --workspace=apps/web
+npm run build --workspace=apps/extension
+```
+
+Current verified status:
+- **Unit:** 11/11 passing (`src/app.controller.spec.ts`, `src/modules/scraper/scraper.service.spec.ts`).
+- **E2E:** 47/47 passing (`test/app.e2e-spec.ts`, `auth.e2e-spec.ts`, `resources.e2e-spec.ts`, `notes-profile.e2e-spec.ts`, `search-crud.e2e-spec.ts`), including ranked search, tag/folder/type/favorite/limit filters, search endpoint notes, tags CRUD/conflicts/ownership, collections CRUD/items/ownership, favorites isolation.
+- **UI:** headless Chrome verification of server search (`q=postgres&sort=relevance`), filter requests (`type`, `favorite`, `tags`), tag AND filtering, collection create/drag-add/remove, collection rename/delete via context menu, Settings → Tags create/rename/delete, and zero console errors.
 
 ---
 
-## 📜 License
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+## Deployment Notes
+
+- **Database:** hosted PostgreSQL (Neon/Supabase); run `prisma migrate deploy` during release.
+- **API:** containerized NestJS on Render/Railway; set `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `CLIENT_URL`, and optional integration keys.
+- **Web:** Vercel/static build of `apps/web/dist`; point `VITE_API_URL` at the deployed API origin.
+- **Extension:** rebuild with the production `VITE_API_URL` and update `host_permissions` in `apps/extension/manifest.json`.
+
+---
+
+## Documentation
+
+- [Sprint Plan & Status](docs/SPRINT_PLAN.md)
+- Proposal: [`proposal.pdf`](proposal.pdf)
+
+---
+
+## License
+MIT — see [LICENSE](LICENSE).

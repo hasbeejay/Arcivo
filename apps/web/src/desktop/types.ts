@@ -5,6 +5,7 @@ export type SmartView = 'all' | 'liked' | 'recent' | 'notes';
 export type FinderLocation =
   | { type: 'smart'; id: SmartView }
   | { type: 'folder'; id: string }
+  | { type: 'collection'; id: string }
   | { type: 'kind'; id: ResourceKind };
 
 export type DesktopApp = 'finder' | 'settings' | 'notes';
@@ -56,10 +57,14 @@ export function sameLocation(a: FinderLocation, b: FinderLocation): boolean {
 export function locationTitle(
   location: FinderLocation,
   folders: { id: string; name: string }[],
+  collections: { id: string; name: string }[] = [],
 ): string {
   if (location.type === 'smart') return smartTitles[location.id];
   if (location.type === 'folder') {
     return folders.find((folder) => folder.id === location.id)?.name ?? 'Folder';
+  }
+  if (location.type === 'collection') {
+    return collections.find((collection) => collection.id === location.id)?.name ?? 'Collection';
   }
   return kindTitles[location.id];
 }
