@@ -244,7 +244,22 @@ describe('Resources and folders (e2e)', () => {
     expect(res.body.count).toBe(0);
   });
 
-  it('deletes a resource', async () => {
+  it('persists drawer edits and keeps the annotation in Notes after deletion', async () => {
+    const server = app.getHttpServer();
+    const auth = `Bearer ${token}`;
+    const path = `/api/v1/resources/${resourceId}`;
+    const changes = {
+      title: 'Query planning',
+      description: 'Study index selection',
+      tags: ['database'],
+      note: 'Review the examples',
+      folderId,
+    };
+    await request(server).patch(path).set('Authorization', auth).send(changes).expect(200);
+    const saved = await request(server).get(path).set('Authorization', auth).expect(200);
+    expect(saved.body).toMatchObject({ ...changes, note: { body: changes.note } });
+
+
     const res = await request(app.getHttpServer())
       .delete(`/api/v1/resources/${resourceId}`)
       .set('Authorization', `Bearer ${token}`)
@@ -255,5 +270,11 @@ describe('Resources and folders (e2e)', () => {
       .get(`/api/v1/resources/${resourceId}`)
       .set('Authorization', `Bearer ${token}`)
       .expect(404);
+
+    const notes = await request(server).get('/api/v1/notes').set('Authorization', auth).expect(200);
+    expect(notes.body).toContainEqual(expect.objectContaining({
+      contentMarkdown: changes.note,
+      resourceId: null,
+    }));
   });
 });

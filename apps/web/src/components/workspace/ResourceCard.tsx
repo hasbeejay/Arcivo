@@ -1,3 +1,4 @@
+import { ResourceCover } from './ResourceCover';
 import { forwardRef, type KeyboardEvent } from 'react';
 import { motion } from 'motion/react';
 import { ArrowUpRight, Folder as FolderIcon, ShieldCheck, Star, StickyNote, X } from 'lucide-react';
@@ -68,7 +69,11 @@ function FavoriteButton({
       aria-label={resource.isFavorite ? `Remove ${resource.title} from favorites` : `Add ${resource.title} to favorites`}
       aria-pressed={resource.isFavorite}
       className={`rounded-lg p-1.5 transition-colors ${tone === 'overlay' ? 'bg-black/30' : ''} ${surface} ${className}`}>
-      <Star className={`h-3.5 w-3.5 ${star}`} />
+      <motion.span className="block" initial={false}
+        animate={resource.isFavorite ? { scale: [1, 1.4, 1], rotate: [0, -18, 0] } : { scale: 1, rotate: 0 }}
+        transition={{ duration: 0.35 }}>
+        <Star className={`h-3.5 w-3.5 ${star}`} />
+      </motion.span>
     </button>
   );
 }
@@ -158,7 +163,7 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
             {resource.tags.slice(0, 2).map((tag) => (
               <span
                 key={tag}
-                className="rounded-full bg-app-accent/10 px-2 py-0.5 text-[9px] font-medium text-app-accent">
+                className="max-w-full truncate rounded-full bg-app-accent/10 px-2 py-0.5 text-[9px] font-medium text-app-accent">
                 {tag}
               </span>
             ))}
@@ -203,24 +208,8 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
       onClick={open}
       onKeyDown={(event) => cardKeyActivate(event, open)}
       className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-app-border/10 bg-app-card/85 transition-[transform,border-color,background-color,box-shadow] duration-300 hover:-translate-y-0.5 hover:border-app-accent/30 hover:bg-app-card/70 hover:shadow-xl hover:shadow-brand-berry-600/10">
-      <div className={`relative h-28 overflow-hidden bg-gradient-to-tr p-3.5 ${meta.gradient}`}>
-        {resource.thumbnailUrl && (
-          <>
-            <img
-              src={resource.thumbnailUrl}
-              alt=""
-              referrerPolicy="no-referrer"
-              onError={(event) => {
-                event.currentTarget.style.display = 'none';
-              }}
-              className="absolute inset-0 h-full w-full object-cover"
-            />
-            <span className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/30" />
-          </>
-        )}
-        <span className="bg-dots absolute inset-0 opacity-20" />
-        <Icon className="absolute -bottom-3 -right-2 h-20 w-20 rotate-[-10deg] text-white/15 transition-transform duration-700 ease-out-expo group-hover:rotate-0 group-hover:scale-110" />
-
+      <div className={`relative h-36 overflow-hidden bg-gradient-to-tr p-3.5 ${meta.gradient}`}>
+        <ResourceCover resource={resource} />
         <div className="relative flex items-start justify-between">
           <span className="rounded-md border border-white/20 bg-black/25 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white">
             {meta.label}
@@ -270,20 +259,21 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
 
       <div className="flex flex-1 flex-col p-4">
         <div className="flex items-start gap-1.5">
-          <h4 className="line-clamp-1 flex-1 text-sm font-semibold text-app-text transition-colors group-hover:text-app-accent">
+          <h4 className="line-clamp-2 flex-1 break-words text-sm font-semibold text-app-text transition-colors group-hover:text-app-accent">
             {resource.title}
           </h4>
           {resource.note && (
             <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-caramel-500" aria-label="Has a note" />
           )}
         </div>
+        {resource.author && <p className="mt-1 truncate text-[11px] font-medium text-app-accent">{resource.author}</p>}
         <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-app-muted">{resource.description}</p>
 
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div className="my-3 flex flex-wrap gap-1.5">
           {resource.tags.slice(0, 3).map((tag) => (
             <span
               key={tag}
-              className="rounded-full bg-app-accent/10 px-2 py-0.5 text-[9px] font-medium text-app-accent">
+              className="max-w-full truncate rounded-full bg-app-accent/10 px-2 py-0.5 text-[9px] font-medium text-app-accent">
               {tag}
             </span>
           ))}

@@ -408,3 +408,7 @@ export async function removeFavorite(resourceId: string): Promise<WorkspaceResou
   const { data } = await api.delete<ApiResource>(`/favorites/${resourceId}`);
   return toResource(data);
 }
+
+export async function deleteResource(id: string) {
+  await api.delete(`/resources/${id}`);
+}

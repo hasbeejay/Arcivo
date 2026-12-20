@@ -145,6 +145,11 @@ function extractPageMetadata() {
 
 // Respond to popup queries.
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
+  if (request.action === 'ARCHIVE_SAVED') {
+    window.dispatchEvent(new Event('arcivo:saved'));
+    sendResponse(true);
+    return;
+  }
   if (request.action === 'GET_DOM_METADATA') {
     try {
       sendResponse(extractPageMetadata());

@@ -33,6 +33,7 @@ import {
   createFolder as createFolderRequest,
   createResource,
   createTag as createTagRequest,
+  deleteResource,
   deleteCollection as deleteCollectionRequest,
   deleteFolder as deleteFolderRequest,
   deleteTag as deleteTagRequest,
@@ -201,6 +202,7 @@ export default function Desktop() {
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
+      if (activeId) return;
       const mod = event.metaKey || event.ctrlKey;
       if (!mod) return;
 
@@ -227,7 +229,7 @@ export default function Desktop() {
 
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [close, focusedWindowId, openSettings]);
+  }, [activeId, close, focusedWindowId, openSettings]);
 
   const folderCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -256,7 +258,6 @@ export default function Desktop() {
     ? folders.find((folder) => folder.id === activeResource.folderId)
     : undefined;
 
-  const finderOpen = windows.some((item) => item.app === 'finder');
   const activeApp = activeWindow?.app ?? null;
 
   const navigateFinder = (location: FinderLocation) => {
@@ -302,6 +303,43 @@ export default function Desktop() {
     }
   };
 
+  const [notesRevision, setNotesRevision] = useState(0);
+
+  // Only merge new saves. A delayed response must not overwrite local edits.
+  useEffect(() => {
+    if (loadState !== 'ready') return;
+    let cancelled = false;
+    let timer: number;
+    const sync = () => {
+      if (document.hidden) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(async () => {
+        try {
+          const latest = await queryResources({ sort: 'newest' });
+          if (cancelled) return;
+          const ids = new Set(resources.map(item => item.id));
+          const added = latest.filter(item => !ids.has(item.id));
+          if (!added.length) return;
+          setResources(current => [...added.filter(a => !current.some(r => r.id === a.id)), ...current]);
+          void fetchTags().then(setTags).catch(() => {});
+          notify(added.length === 1 ? 'New save' : `${added.length} new saves`, added[0].title);
+        } catch {
+          // Keep the current workspace available until the next focus event.
+        }
+      }, 200);
+    };
+    window.addEventListener('focus', sync);
+    window.addEventListener('arcivo:saved', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', sync);
+      window.removeEventListener('arcivo:saved', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [loadState, resources]);
+
   const handleSave = async (draft: SaveDraft) => {
     const folder = folders.find((item) => item.id === draft.folderId) ?? folders[0];
     const created = await createResource({
@@ -311,7 +349,8 @@ export default function Desktop() {
       note: draft.note,
     });
 
-    setResources((current) => [created, ...current]);
+    setResources((current) => [created, ...current.filter(r => r.id !== created.id)]);
+    if (draft.note) setNotesRevision(v => v + 1);
     if (folder) navigateFinder({ type: 'folder', id: folder.id });
     else navigateFinder({ type: 'smart', id: 'all' });
     notify(`Saved to ${folder?.name ?? 'your archive'}`, created.title);
@@ -772,8 +811,7 @@ export default function Desktop() {
 
       <div className="pointer-events-none absolute inset-0 z-10">
         <AnimatePresence>
-          {(compact ? windows.filter((item) => item.id === focusedWindowId) : windows)
-            .map((item) => (
+          {windows.map((item) => (
             <Window
               key={item.id}
               windowState={item}
@@ -815,6 +853,7 @@ export default function Desktop() {
                 />
               ) : item.app === 'notes' ? (
                 <NotesWindow
+                  revision={notesRevision}
                   compact={compact}
                   onNotesChanged={() => setReloadKey((key) => key + 1)}
                   onOpenResource={setActiveId}
@@ -857,8 +896,6 @@ export default function Desktop() {
       <Dock
         compact={compact}
         windows={windows}
-        activeApp={activeApp}
-        finderOpen={finderOpen}
         onOpenFinder={openNewFinder}
         onOpenSettings={() => openSettings()}
         onOpenNotes={openNotes}
@@ -1009,6 +1046,26 @@ export default function Desktop() {
       <ResourceDrawer
         resource={activeResource}
         folder={activeFolder}
+        folders={folders}
+        onUpdate={async (id, changes) => {
+          const updated = await updateResource(id, changes);
+          setResources(list => list.map(r => r.id === id ? updated : r));
+          if (changes.tags) void fetchTags().then(setTags).catch(() => {});
+          setNotesRevision(v => v + 1);
+          notify('Changes saved', updated.title);
+        }}
+        onDelete={async id => {
+          await deleteResource(id);
+          setActiveId(null);
+          setResources(list => list.filter(r => r.id !== id));
+          setCollections(list => list.map(c => {
+            const resourceIds = c.resourceIds.filter(item => item !== id);
+            return { ...c, resourceIds, count: resourceIds.length };
+          }));
+          setNotesRevision(v => v + 1);
+          void fetchTags().then(setTags).catch(() => {});
+          notify('Removed from archive', activeResource?.title ?? '');
+        }}
         onClose={() => setActiveId(null)}
         onToggleFavorite={(id) => void handleToggleFavorite(id)}
         onRefreshMetadata={handleRefreshMetadata}

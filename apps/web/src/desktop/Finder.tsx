@@ -320,6 +320,7 @@ export function Finder({
     filters.folderId,
     sort,
     onSearchResources,
+    resources,
   ]);
 
   const folderCounts = useMemo(() => {

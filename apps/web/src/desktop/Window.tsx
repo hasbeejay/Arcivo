@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useGenie } from './genie';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   Folder,
@@ -49,22 +50,17 @@ export function Window({
   const liveBoundsRef = useRef<WindowBounds | null>(null);
   const frameRef = useRef(0);
   const prefersReducedMotion = useReducedMotion();
-  const [animating, setAnimating] = useState(false);
+  useGenie(sectionRef, id, minimized, compact && !active && !minimized, !!prefersReducedMotion);
   const AppIcon = app === 'finder' ? Folder : app === 'notes' ? StickyNote : SettingsIcon;
 
   useEffect(() => {
     return () => stopRef.current?.();
   }, []);
 
-  useEffect(() => {
-    const element = sectionRef.current;
-    if (element) element.inert = minimized;
-  }, [minimized]);
-
   const beginInteraction = useCallback(
     (event: React.PointerEvent, mode: 'drag' | 'resize', direction?: ResizeDirection) => {
       if (event.button !== 0) return;
-      if (mode === 'drag' && maximized) return;
+      if (mode === 'drag' && (maximized || (event.target as Element).closest('[data-no-drag]'))) return;
       event.preventDefault();
       event.stopPropagation();
       onFocus(id);
@@ -182,60 +178,13 @@ export function Window({
     { dir: 'se', className: 'bottom-0 right-0 h-3 w-3 cursor-nwse-resize' },
   ];
 
-  const minimizedScale = 0.14;
-  const dockX = window.innerWidth / 2 - (bounds.x + bounds.width / 2);
-  const dockIconOffset = compact ? 30 : 40;
-  // The window collapses around its bottom edge. Account for that scale when
-  // calculating its path so its final center lands on the dock icon.
-  const dockY =
-    window.innerHeight -
-    dockIconOffset -
-    (bounds.y + bounds.height * (1 - minimizedScale / 2));
-  const minimizedAnimation = useMemo(
-    () =>
-      prefersReducedMotion
-        ? { opacity: 0, transition: { duration: 0.12 } }
-        : {
-            opacity: [1, 1, 0],
-            scale: [1, 0.72, minimizedScale],
-            x: [0, dockX * 0.35, dockX],
-            y: [0, dockY * 0.3, dockY],
-            transition: {
-              duration: 0.38,
-              times: [0, 0.42, 1],
-              ease: [0.22, 0.72, 0.2, 1] as const,
-            },
-          },
-    [prefersReducedMotion, dockX, dockY],
-  );
-  const restoredAnimation = useMemo(
-    () =>
-      prefersReducedMotion
-        ? { opacity: 1, transition: { duration: 0.12 } }
-        : {
-            opacity: 1,
-            scale: 1,
-            x: 0,
-            y: 0,
-            transition: { type: 'spring' as const, stiffness: 360, damping: 32, mass: 0.65 },
-          },
-    [prefersReducedMotion],
-  );
-
   return (
     <motion.section
       ref={sectionRef}
       aria-label={`${title} window`}
-      aria-hidden={minimized || undefined}
-      initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 16 }}
-      animate={minimized ? minimizedAnimation : restoredAnimation}
-      onAnimationStart={() => setAnimating(true)}
-      onAnimationComplete={() => setAnimating(false)}
-      exit={
-        prefersReducedMotion
-          ? { opacity: 0 }
-          : { opacity: 0, scale: 0.97, y: 10, transition: { duration: 0.18 } }
-      }
+      aria-hidden={minimized || (compact && !active) || undefined}
+      initial={false}
+      exit={{ opacity: 0, transition: { duration: prefersReducedMotion ? 0 : 0.14 } }}
       onPointerDown={() => onFocus(id)}
       style={{
         left: bounds.x,
@@ -244,14 +193,15 @@ export function Window({
         height: bounds.height,
         zIndex: z,
         pointerEvents: minimized ? 'none' : undefined,
-        transformOrigin: minimized ? '50% 100%' : '50% 50%',
       }}
       className={`desktop-window pointer-events-auto absolute flex flex-col overflow-hidden rounded-[14px] ${
         active ? 'desktop-window-active' : 'desktop-window-idle'
-      } ${interacting || animating ? 'desktop-window-busy' : ''} ${maximized ? 'desktop-window-maximized' : ''}`}>
+      } ${interacting ? 'desktop-window-busy' : ''} ${maximized ? 'desktop-window-maximized' : ''}`}>
       <header
         onPointerDown={(event) => beginInteraction(event, 'drag')}
-        onDoubleClick={() => onToggleZoom(id)}
+        onDoubleClick={event => {
+          if (!(event.target as Element).closest('[data-no-drag]')) onToggleZoom(id);
+        }}
         className="relative flex h-10 shrink-0 cursor-default items-center gap-2 border-b border-app-border/10 px-3">
         <div className="group/traffic flex items-center gap-2" data-no-drag>
           <button

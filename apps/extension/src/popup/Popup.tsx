@@ -42,6 +42,17 @@ type Status = 'loading' | 'signed-out' | 'signed-in';
 const WORKSPACE_URL =
   ((import.meta.env.VITE_WEB_URL as string | undefined)?.trim() || 'http://localhost:5173/app');
 
+async function notifyWorkspaces() {
+  const workspace = new URL(WORKSPACE_URL);
+  const tabs = await chrome.tabs.query({ url: `${workspace.protocol}//${workspace.hostname}/*` });
+  for (const tab of tabs) {
+    if (!tab.id || !tab.url) continue;
+    const page = new URL(tab.url);
+    if (page.origin !== workspace.origin || page.pathname !== workspace.pathname) continue;
+    void chrome.tabs.sendMessage(tab.id, { action: 'ARCHIVE_SAVED' }).catch(() => {});
+  }
+}
+
 function initials(name: string): string {
   return name
     .split(' ')
@@ -314,6 +325,8 @@ export default function Popup() {
         ...(activeTabUrl && pageHints ? { pageMetadata: pageHints } : {}),
       });
       setSavedResource(saved);
+      // Only signal a change. Each workspace fetches its own authenticated data.
+      void notifyWorkspaces().catch(() => {});
       setPreview((current) => ({
         url: saved.url || normalized,
         title: saved.title || current?.title || normalized,

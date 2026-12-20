@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import { useReducedMotion } from 'motion/react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { useDockMotion } from './useDockMotion';
+import { GENIE_MS } from './genie';
 import {
   Folder,
   Plus,
@@ -21,8 +22,6 @@ interface DockAction {
 interface DockProps {
   compact: boolean;
   windows: DesktopWindowState[];
-  activeApp: 'finder' | 'settings' | 'notes' | null;
-  finderOpen: boolean;
   onOpenFinder: (location?: FinderLocation) => void;
   onOpenSettings: () => void;
   onOpenNotes: () => void;
@@ -31,17 +30,9 @@ interface DockProps {
   onRestoreWindow: (id: string) => void;
 }
 
-interface DockItem {
-  button: HTMLButtonElement;
-  wrapper: HTMLElement;
-  center: number;
-}
-
 export function Dock({
   compact,
   windows,
-  activeApp,
-  finderOpen,
   onOpenFinder,
   onOpenSettings,
   onOpenNotes,
@@ -50,97 +41,18 @@ export function Dock({
   onRestoreWindow,
 }: DockProps) {
   const dockRef = useRef<HTMLDivElement | null>(null);
-  const itemsRef = useRef<DockItem[]>([]);
-  const mouseXRef = useRef<number | null>(null);
-  const frameRef = useRef(0);
-  const hoveringRef = useRef(false);
-  const prefersReducedMotion = useReducedMotion();
-  const minimized = windows.filter((item) => item.minimized);
-
-  const measure = useCallback(() => {
-    const dock = dockRef.current;
-    if (!dock) return;
-    const items: DockItem[] = [];
-    dock.querySelectorAll<HTMLElement>('[data-dock-item]').forEach((wrapper) => {
-      const button = wrapper.querySelector<HTMLButtonElement>('[data-dock-magnify]');
-      if (!button) return;
-      items.push({
-        button,
-        wrapper,
-        center: wrapper.getBoundingClientRect().left + wrapper.getBoundingClientRect().width / 2,
-      });
-    });
-    itemsRef.current = items;
-  }, []);
-
+  // Keep the source slot until the returning window has cleared the shelf.
+  const [slots, setSlots] = useState<string[]>([]);
+  const minimized = windows.filter(w => w.minimized || slots.includes(w.id));
+  const layout = minimized.map(w => w.id).join(',');
+  useDockMotion(dockRef, layout, compact);
+  const ids = windows.filter(w => w.minimized).map(w => w.id).join(',');
   useLayoutEffect(() => {
-    measure();
-    const timer = window.setTimeout(measure, 120);
-    const dock = dockRef.current;
-    const observer =
-      typeof ResizeObserver !== 'undefined' && dock ? new ResizeObserver(measure) : null;
-    if (dock && observer) observer.observe(dock);
-    window.addEventListener('resize', measure);
-    return () => {
-      window.clearTimeout(timer);
-      observer?.disconnect();
-      window.removeEventListener('resize', measure);
-    };
-  }, [measure, compact, windows.length]);
-
-  const paint = useCallback(() => {
-    frameRef.current = 0;
-    const x = mouseXRef.current;
-    if (x === null) return;
-    const radius = compact ? 76 : 92;
-    const strength = compact ? 0.34 : 0.48;
-    for (const item of itemsRef.current) {
-      const distance = x - item.center;
-      const influence = Math.exp(-Math.pow(Math.abs(distance) / radius, 2));
-      const scale = 1 + influence * strength;
-      const shift = Math.sign(distance) * influence * (compact ? 8 : 12);
-      item.button.style.transform = `translate3d(${shift.toFixed(2)}px, 0, 0) scale(${scale.toFixed(4)})`;
-      item.wrapper.style.zIndex = String(Math.round(scale * 100));
-    }
-  }, [compact]);
-
-  const handleMove = (event: React.MouseEvent) => {
-    if (prefersReducedMotion) return;
-    mouseXRef.current = event.clientX;
-    if (!hoveringRef.current) {
-      hoveringRef.current = true;
-      for (const item of itemsRef.current) {
-        item.button.style.transition = 'transform 90ms cubic-bezier(0.2, 0.8, 0.2, 1)';
-      }
-    }
-    if (!frameRef.current) frameRef.current = requestAnimationFrame(paint);
-  };
-
-  const handleLeave = () => {
-    if (prefersReducedMotion) return;
-    hoveringRef.current = false;
-    mouseXRef.current = null;
-    if (frameRef.current) {
-      cancelAnimationFrame(frameRef.current);
-      frameRef.current = 0;
-    }
-    for (const item of itemsRef.current) {
-      item.button.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
-      item.button.style.transform = 'scale(1)';
-      item.wrapper.style.zIndex = '1';
-    }
-  };
-
-  useEffect(() => {
-    return () => {
-      if (frameRef.current) cancelAnimationFrame(frameRef.current);
-    };
-  }, []);
-
-  // Keep magnification correct when items are added/removed mid-hover.
-  useEffect(() => {
-    if (mouseXRef.current !== null) paint();
-  }, [paint, compact, windows.length]);
+    const current = ids ? ids.split(',') : [];
+    setSlots(previous => [...new Set([...previous, ...current])]);
+    const timer = window.setTimeout(() => setSlots(current), GENIE_MS + 32);
+    return () => window.clearTimeout(timer);
+  }, [ids]);
 
   const primary: DockAction[] = [
     {
@@ -148,7 +60,7 @@ export function Dock({
       label: 'Finder',
       icon: Folder,
       gradient: 'from-brand-sage-500 via-brand-teal-500 to-brand-teal-700',
-      active: finderOpen && activeApp === 'finder',
+      active: windows.some(w => w.app === 'finder'),
       onClick: () => onOpenFinder(),
     },
     {
@@ -156,7 +68,7 @@ export function Dock({
       label: 'Notes',
       icon: StickyNote,
       gradient: 'from-brand-cream-300 via-brand-caramel-400 to-brand-caramel-600',
-      active: activeApp === 'notes',
+      active: windows.some(w => w.app === 'notes'),
       onClick: onOpenNotes,
     },
     {
@@ -178,7 +90,7 @@ export function Dock({
       label: 'Settings',
       icon: Settings,
       gradient: 'from-brand-mist-400 via-brand-ink-500 to-brand-ink-700',
-      active: activeApp === 'settings',
+      active: windows.some(w => w.app === 'settings'),
       onClick: onOpenSettings,
     },
   ];
@@ -186,12 +98,12 @@ export function Dock({
   return (
     <div
       ref={dockRef}
+      role="navigation"
       aria-label="Arcivo dock"
-      className={`glass-dock absolute left-1/2 z-50 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-end overflow-x-auto overflow-y-visible rounded-[22px] shadow-[0_18px_60px_-12px_rgba(42,54,59,0.5)] ${
-        compact ? 'bottom-1.5 gap-1 px-2 pb-1.5 pt-2' : 'bottom-2.5 gap-2 px-3 pb-2 pt-2.5'
-      }`}
-      onMouseMove={handleMove}
-      onMouseLeave={handleLeave}>
+      className={`arcivo-dock absolute left-1/2 z-50 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-end rounded-[22px] ${compact
+        ? 'bottom-1.5 gap-1 px-2 pb-1 pt-2'
+        : 'bottom-2.5 gap-2 px-3 pb-1 pt-2'}`}>
+      <div data-plate className="glass-dock absolute inset-0 rounded-[inherit] shadow-[0_10px_30px_-8px_rgba(20,30,38,0.38)]" />
       {primary.filter((action) => action.id !== 'spotlight' || compact).map((action) => (
         <DockButton key={action.id} action={action} compact={compact} />
       ))}
@@ -201,9 +113,11 @@ export function Dock({
       {minimized.map((item) => (
         <DockButton
           key={item.id}
+          windowId={item.id}
+          returning={!item.minimized}
           action={{
             id: item.id,
-            label: item.title,
+            label: `Restore ${item.title}`,
             icon: item.app === 'finder' ? Folder : item.app === 'notes' ? StickyNote : Settings,
             gradient:
               item.app === 'finder'
@@ -224,41 +138,36 @@ export function Dock({
 function DockDivider({ compact }: { compact: boolean }) {
   return (
     <span
+      data-divider
       aria-hidden="true"
-      className={`mb-1 w-px shrink-0 self-center bg-app-border/20 ${compact ? 'h-7' : 'h-9'}`}
+      className={`relative mb-1 w-px shrink-0 self-center bg-app-border/20 ${compact ? 'h-7' : 'h-9'}`}
     />
   );
 }
 
-function DockButton({
-  action,
-  compact,
-}: {
+function DockButton({ action, compact, windowId, returning }: {
   action: DockAction;
   compact: boolean;
+  windowId?: string;
+  returning?: boolean;
 }) {
   const Icon = action.icon;
-
   return (
-    <div data-dock-item className="animate-dock-in group relative flex shrink-0 flex-col items-center">
-      <button
-        type="button"
-        data-dock-magnify
-        onClick={action.onClick}
-        aria-label={action.label}
-        title={action.label}
-        className={`dock-magnify flex shrink-0 items-center justify-center rounded-[13px] bg-gradient-to-tr text-white shadow-md active:brightness-95 ${
-          compact ? 'h-9 w-9' : 'h-11 w-11'
-        } ${action.gradient}`}>
-        <Icon className={compact ? 'h-4 w-4' : 'h-[18px] w-[18px]'} strokeWidth={2.1} />
+    <div data-dock-item data-window-slot={windowId}
+      className={`group relative flex shrink-0 flex-col items-center ${compact ? 'w-9' : 'w-12'}`}>
+      <button type="button" disabled={returning} onClick={action.onClick} aria-label={action.label}
+        className={`dock-magnify relative flex aspect-square w-full items-center justify-center rounded-[25%] text-white active:brightness-75 disabled:opacity-0 ${windowId ? 'dock-mini' : 'dock-app bg-gradient-to-tr ' + action.gradient}`}>
+        {windowId && <span className="dock-preview" aria-hidden="true" />}
+        <span className={windowId ? `absolute -bottom-0.5 -right-0.5 rounded-[28%] bg-gradient-to-tr p-1 shadow-sm ${action.gradient}` : ''}>
+          <Icon size={windowId ? 12 : compact ? 19 : 25} strokeWidth={2} />
+        </span>
       </button>
-      <span className="mt-0.5 flex h-1 items-center">
-        {action.active ? (
-          <span className="h-1 w-1 rounded-full bg-brand-berry-500" />
-        ) : (
-          <span className="h-1 w-1 rounded-full bg-transparent" />
-        )}
-      </span>
+      <span aria-hidden="true" className={`mt-1 h-1 w-1 rounded-full ${action.active ? 'bg-app-text/80' : ''}`} />
+      {!compact && !returning && (
+        <span aria-hidden="true" className="dock-caption pointer-events-none absolute max-w-44 truncate rounded-lg border border-app-border/15 bg-app-panel/95 px-2.5 py-1 text-xs font-medium text-app-text opacity-0 shadow-lg group-hover:opacity-100 group-focus-within:opacity-100">
+          {action.label}
+        </span>
+      )}
     </div>
   );
 }

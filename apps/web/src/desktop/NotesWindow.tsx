@@ -21,6 +21,7 @@ import {
 import { timeAgo } from '../data/workspace';
 
 interface NotesWindowProps {
+  revision: number;
   compact: boolean;
   onNotesChanged?: () => void;
   onOpenResource?: (id: string) => void;
@@ -32,7 +33,7 @@ interface Draft {
   body: string;
 }
 
-export function NotesWindow({ compact, onNotesChanged, onOpenResource }: NotesWindowProps) {
+export function NotesWindow({ revision, compact, onNotesChanged, onOpenResource }: NotesWindowProps) {
   const [notes, setNotes] = useState<WorkspaceNote[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -65,9 +66,16 @@ export function NotesWindow({ compact, onNotesChanged, onOpenResource }: NotesWi
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, revision]);
 
   const selectedNote = notes.find((note) => note.id === selectedId) ?? null;
+
+  useEffect(() => {
+    if (!dirty && !saving && selectedNote && draft?.id === selectedNote.id &&
+        (selectedNote.contentMarkdown !== draft.body || selectedNote.title !== draft.title)) {
+      setDraft({ id: selectedNote.id, title: selectedNote.title, body: selectedNote.contentMarkdown });
+    }
+  }, [selectedNote, dirty, saving, draft]);
 
   // Load the editor draft when the selection changes.
   useEffect(() => {

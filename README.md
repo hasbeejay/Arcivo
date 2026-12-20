@@ -401,6 +401,12 @@ Open `http://localhost:5173`, go to **Open workspace** / `/auth`, and sign in wi
 
 ---
 
+### Managing saved links
+
+Open a card in Finder and choose **Edit link** to change its title, description, folder, tags or note. Press Enter or type a comma to finish a tag. **Delete** asks for confirmation and removes the link from collections. Linked notes remain available in Notes.
+
+Set `VITE_WEB_URL` in `apps/extension/.env` to the complete workspace address (for example, `http://localhost:5174/app` when using port 5174). Rebuild and reload the extension after changing it. After a save, the popup signals matching workspace tabs to fetch new links using their own sessions. Returning to a workspace also checks for new saves.
+
 ## Tests & Verification
 
 ```bash
