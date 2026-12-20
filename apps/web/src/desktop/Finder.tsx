@@ -86,7 +86,7 @@ const smartItems: SmartItem[] = [
   { id: 'notes', label: 'Notes', icon: StickyNote },
 ];
 
-const kindOrder: ResourceKind[] = ['article', 'video', 'book', 'paper', 'code', 'thread'];
+const kindOrder: ResourceKind[] = ['article', 'video', 'book', 'paper', 'code', 'thread', 'music'];
 
 const kindPlural: Record<ResourceKind, string> = {
   article: 'Articles',
@@ -95,6 +95,7 @@ const kindPlural: Record<ResourceKind, string> = {
   paper: 'Papers',
   code: 'Code',
   thread: 'Threads',
+  music: 'Music',
 };
 
 const viewCopy: Record<SmartView, { subtitle: string; emptyTitle: string; empty: string }> = {

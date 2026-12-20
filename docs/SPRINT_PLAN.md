@@ -69,12 +69,12 @@ This document completes **Section 11 (Iteration / Sprint Plan)** of the Arcivo p
 
 | Deliverable | Owner | Status |
 | :--- | :--- | :--- |
-| Resources CRUD (`GET/POST/GET :id/PATCH/DELETE /resources`) scoped to the authenticated user | Haseeb Jalil | ✅ Done |
+| Resource CRUD (`GET/POST/GET :id/PATCH/DELETE /resources`) scoped to the authenticated user | Haseeb Jalil | ✅ Done |
 | URL validation, inferred resource type, default reading times, folder ownership checks | Haseeb Jalil | ✅ Done |
-| Universal Open Graph scraper (`cheerio`) for title, description, image and favicon | Haseeb Jalil | ✅ Done |
-| Book metadata adapters: Open Library + Google Books; YouTube Data API v3 adapter (key-gated, thumbnail fallback) | Haseeb Jalil | ✅ Done |
+| Universal metadata scraper for any link: generic Open Graph/Twitter/JSON-LD HTML parsing + favicon/author extraction | Haseeb Jalil | ✅ Done |
+| Platform adapters: YouTube oEmbed (+ key-gated Data API), Spotify embed, X/Twitter oEmbed, GitHub API, SoundCloud/Vimeo/TikTok oEmbed, Instagram best-effort fallback; Open Library + Google Books | Haseeb Jalil | ✅ Done |
 | Folders CRUD (`GET/POST/PATCH/DELETE /folders`) with rename/delete context menus and drag-to-folder | Taimur Sajid, Haseeb Jalil | ✅ Done |
-| Chrome extension (Manifest V3): popup login, session storage, active-tab save into folder + tags, sign out | Sharuf Khan | ✅ Done |
+| Chrome extension (Manifest V3): popup login, session storage, editable link paste/current-tab flow, live metadata preview, active-tab DOM metadata hints, save into folder + optional tags, sign out | Sharuf Khan | ✅ Done |
 | Extension background service worker + content script bridge | Sharuf Khan | ✅ Done |
 | Favorites toggle + Liked smart view | Taimur Sajid | ✅ Done |
 
@@ -117,7 +117,10 @@ This document completes **Section 11 (Iteration / Sprint Plan)** of the Arcivo p
 | Favorites module (`GET /favorites`, `POST /favorites/:resourceId`, `DELETE /favorites/:resourceId`) | Haseeb Jalil | ✅ Done |
 | Finder UI: debounced server search + relevance sort, filter popover (type, tags, folder, Liked only), active filter pills, Collections sidebar, drag-to-collection, remove from collection | Taimur Sajid | ✅ Done |
 | Settings → Tags tab: create, rename, recolor, delete tags | M. Uzair, Taimur Sajid | ✅ Done |
-| Metadata APIs wired into `ResourcesService.create` (YouTube Data v3 when key is set, Open Library, Google Books, OG fallback) | Haseeb Jalil | ✅ Done |
+| Metadata APIs wired into `ResourcesService` (universal multi-provider scraper, hints merge, deterministic fallback) | Haseeb Jalil | ✅ Done |
+| Migration `20261220090000_rich_link_metadata`: `MUSIC` resource type + `site_name`, `author`, `duration_minutes` columns | Haseeb Jalil | ✅ Done |
+| Pre-save metadata preview (`POST /resources/preview`) and metadata refresh (`POST /resources/:id/refresh-metadata`) endpoints | Haseeb Jalil | ✅ Done |
+| Web Save modal live metadata preview + Music kind filter/labels + card/drawer thumbnail, favicon, site, author, duration and refresh action | Taimur Sajid, M. Uzair | ✅ Done |
 | Tag color default aligned to sage `#96B49E` (`20261219090500_tag_color_default`) | Haseeb Jalil | ✅ Done |
 
 **Sprint demo:** search with fuzzy terms, combine type + tag + Liked filters, create a collection, drag a save into it, rename a tag.
@@ -130,11 +133,12 @@ This document completes **Section 11 (Iteration / Sprint Plan)** of the Arcivo p
 
 | Deliverable | Owner | Status |
 | :--- | :--- | :--- |
-| API unit tests for scraper helpers and adapters (YouTube key-gated, Open Library → Google Books fallback, Open Graph, fallback) | Haseeb Jalil | ✅ 11 unit tests passing |
-| API E2E suites: app, auth, resources/folders, notes/profile, and new `search-crud.e2e-spec.ts` | Haseeb Jalil, Sharuf Khan | ✅ 47 E2E tests passing |
-| Web production build (`tsc -b && vite build`) and API build (`nest build`) | Taimur Sajid, Haseeb Jalil | ✅ Passing |
-| Headless Chrome verification of search, filters, tags CRUD, collections CRUD, drag-to-add, remove item, context-menu rename/delete, clean console | Taimur Sajid | ✅ Done |
-| README rewrite to match the real endpoints, schema, scripts and limitations | All members | ✅ Done |
+| API unit tests for metadata helpers, OG/JSON-LD/Spotify/X parsers, YouTube (oEmbed + keyed Data API), Spotify, GitHub, X, Open Library → Google Books fallback and URL fallback | Haseeb Jalil | ✅ 18 unit tests passing |
+| API E2E suites: app, auth, resources/folders, notes/profile, and `search-crud.e2e-spec.ts` (incl. preview/refresh, metadata hints, Music, validation, ownership) | Haseeb Jalil, Sharuf Khan | ✅ 54 E2E tests passing |
+| Web production build (`tsc -b && vite build`), API build (`nest build`) and extension build (`tsc && vite build`) | Taimur Sajid, Haseeb Jalil, Sharuf Khan | ✅ Passing |
+| Headless Chrome verification of search, filters, tags CRUD, collections CRUD, drag-to-add, remove item, context-menu rename/delete, clean console | Taimur Sajid | ✅ Done (search/CRUD milestone) |
+| Live API metadata verification against YouTube, Spotify, GitHub, X, Open Library, generic pages and fallback links | Haseeb Jalil | ✅ Done |
+| README rewrite to match the real endpoints, schema, scripts, universal metadata flow and limitations | All members | ✅ Done |
 | Sprint plan document (this file) | Haseeb Jalil | ✅ Done |
 | Regression checks: demo login, light/dark, compact layout, reduced motion, extension sync | All members | ✅ Verified |
 
@@ -150,9 +154,10 @@ These items appeared in the original proposal but are intentionally **not** clai
 | :--- | :--- | :--- |
 | Google Gemini AI summaries + suggested tags | Not implemented (`aiSummary` column and 3-bullet UI exist; API returns empty) | Add an AI module with `GEMINI_API_KEY`; keep graceful empty state when key is absent. |
 | Readability reader snapshots | Not implemented (`contentSnapshot` field exists; `hasSnapshot` is always `false`) | Add `@mozilla/readability` + `jsdom` capture pipeline on resource create. |
-| YouTube Data API v3 live metadata | Implemented, but key-gated; falls back to thumbnail URL when `YOUTUBE_API_KEY` is blank | Add `YOUTUBE_API_KEY` to `apps/api/.env` to enable duration/channel/title fetch. |
+| Instagram / login-walled social metadata | Best-effort embed scrape + deterministic URL fallback; often no thumbnail/author due to login walls | Use the extension's active-tab DOM hints, or add a provider API/proxy if richer Instagram metadata is required. |
+| YouTube Data API v3 rich metadata (duration/description) | oEmbed + thumbnail live without a key; Data API is key-gated by `YOUTUBE_API_KEY` | Add `YOUTUBE_API_KEY` to `apps/api/.env` to enable duration/description fetch. |
 | Google Sign-In live | Implemented; returns 503 until configured | Create OAuth Web client ID and set `GOOGLE_CLIENT_ID` (API) and `VITE_GOOGLE_CLIENT_ID` (web). |
-| Extension automated E2E | Manual/API sync verified | Add Playwright/puppeteer extension harness if required for submission. |
+| Extension automated E2E | Popup/content flow built and type-checked; API extension token sync verified | Add Playwright/puppeteer extension harness if required for submission. |
 
 ---
 
@@ -170,4 +175,4 @@ npm run build --workspace=apps/api
 npm run build --workspace=apps/web
 ```
 
-At the close of Sprint 6 the suite reports **11 unit tests** and **47 E2E tests** passing (47 = app/auth/resources/folders + notes/profile/folder management + 17 new search/tags/collections/favorites assertions).
+At the close of Sprint 6 the suite reports **18 unit tests** and **54 E2E tests** passing (54 = app/auth/resources/folders + notes/profile/folder management + search/tags/collections/favorites + universal metadata preview/refresh/hints/Music/validation assertions).

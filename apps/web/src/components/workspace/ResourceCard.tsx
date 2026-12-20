@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { ArrowUpRight, Folder as FolderIcon, ShieldCheck, Star, StickyNote, X } from 'lucide-react';
 import {
   kindMeta,
-  readingLabel,
+  resourceTimeLabel,
   safeHostname,
   timeAgo,
   type WorkspaceFolder,
@@ -98,6 +98,18 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
         className="group flex cursor-pointer items-center gap-3 rounded-2xl border border-app-border/10 bg-app-card/85 p-3 transition-colors hover:border-app-accent/30 hover:bg-app-card/70 sm:gap-4 sm:p-4">
         <span
           className={`relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-tr text-white shadow-md sm:h-14 sm:w-14 ${meta.gradient}`}>
+          {resource.thumbnailUrl && (
+            <img
+              src={resource.thumbnailUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={(event) => {
+                event.currentTarget.style.display = 'none';
+              }}
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+          )}
+          {resource.thumbnailUrl && <span className="absolute inset-0 bg-black/25" />}
           <span className="bg-dots absolute inset-0 opacity-20" />
           <Icon className="relative h-5 w-5 sm:h-6 sm:w-6" />
         </span>
@@ -112,9 +124,22 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
           <p className="mt-0.5 line-clamp-1 text-[11px] text-app-muted">{resource.description}</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-app-subtle">
             <span className="flex items-center gap-1 font-mono">
-              <span className="h-1 w-1 rounded-full bg-brand-sage-500" />
-              {host}
+              {resource.faviconUrl && (
+                <img
+                  src={resource.faviconUrl}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={(event) => {
+                    event.currentTarget.style.display = 'none';
+                  }}
+                  className="h-2.5 w-2.5 rounded-sm"
+                />
+              )}
+              {resource.siteName || host}
             </span>
+            {resource.author && (
+              <span className="max-w-[120px] truncate">· {resource.author}</span>
+            )}
             {folder && (
               <span className="flex items-center gap-1">
                 <FolderIcon className="h-2.5 w-2.5" style={{ color: folder.color }} />
@@ -122,7 +147,9 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
               </span>
             )}
             <span>{timeAgo(resource.createdAt)}</span>
-            <span className="hidden sm:inline">{readingLabel(resource.readingMinutes)}</span>
+            <span className="hidden sm:inline">
+              {resourceTimeLabel(resource.kind, resource.readingMinutes, resource.durationMinutes)}
+            </span>
           </div>
         </div>
 
@@ -177,6 +204,20 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
       onKeyDown={(event) => cardKeyActivate(event, open)}
       className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-app-border/10 bg-app-card/85 transition-[transform,border-color,background-color,box-shadow] duration-300 hover:-translate-y-0.5 hover:border-app-accent/30 hover:bg-app-card/70 hover:shadow-xl hover:shadow-brand-berry-600/10">
       <div className={`relative h-28 overflow-hidden bg-gradient-to-tr p-3.5 ${meta.gradient}`}>
+        {resource.thumbnailUrl && (
+          <>
+            <img
+              src={resource.thumbnailUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={(event) => {
+                event.currentTarget.style.display = 'none';
+              }}
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+            <span className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/30" />
+          </>
+        )}
         <span className="bg-dots absolute inset-0 opacity-20" />
         <Icon className="absolute -bottom-3 -right-2 h-20 w-20 rotate-[-10deg] text-white/15 transition-transform duration-700 ease-out-expo group-hover:rotate-0 group-hover:scale-110" />
 
@@ -203,8 +244,18 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
 
         <div className="absolute inset-x-3.5 bottom-3 flex items-center justify-between">
           <span className="flex items-center gap-1 rounded-md border border-white/15 bg-black/25 px-1.5 py-0.5 font-mono text-[9px] text-white/90">
-            <span className="h-1 w-1 rounded-full bg-white/80" />
-            {host}
+            {resource.faviconUrl && (
+              <img
+                src={resource.faviconUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                onError={(event) => {
+                  event.currentTarget.style.display = 'none';
+                }}
+                className="h-2.5 w-2.5 rounded-sm"
+              />
+            )}
+            {resource.siteName || host}
           </span>
           {resource.hasSnapshot && (
             <span
@@ -248,6 +299,10 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
               </>
             )}
             <span className="shrink-0">{timeAgo(resource.createdAt)}</span>
+            <span className="shrink-0 text-app-subtle/60">·</span>
+            <span className="truncate">
+              {resourceTimeLabel(resource.kind, resource.readingMinutes, resource.durationMinutes)}
+            </span>
           </span>
           <span className="flex items-center gap-1 font-medium text-app-accent opacity-0 transition-opacity group-hover:opacity-100">
             Details <ArrowUpRight className="h-3 w-3" />

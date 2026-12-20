@@ -14,10 +14,12 @@ import {
   guessKind,
   hostnameFromInput,
   kindMeta,
+  resourceTimeLabel,
   titleFromUrl,
   type WorkspaceFolder,
 } from '../../data/workspace';
 import { apiErrorMessage } from '../../lib/api';
+import { previewResource, type ResourcePreview } from '../../lib/resources';
 
 export interface SaveDraft {
   url: string;
@@ -47,6 +49,10 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [phase, setPhase] = useState<Phase>('idle');
+  const [remotePreview, setRemotePreview] = useState<ResourcePreview | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState('');
+  const [previewImageFailed, setPreviewImageFailed] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const timers = useRef<number[]>([]);
 
@@ -57,6 +63,10 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
     setNote('');
     setError('');
     setPhase('idle');
+    setRemotePreview(null);
+    setPreviewLoading(false);
+    setPreviewError('');
+    setPreviewImageFailed(false);
     setFolderId(defaultFolderId ?? folders[0]?.id ?? '');
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 220);
     return () => window.clearTimeout(focusTimer);
@@ -80,10 +90,51 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
   const trimmedUrl = url.trim();
   const normalized = trimmedUrl ? normalizeUrl(trimmedUrl) : '';
   const host = trimmedUrl ? hostnameFromInput(trimmedUrl) : null;
-  const previewKind = host ? guessKind(normalized) : null;
+  const previewKind = remotePreview?.kind ?? (host ? guessKind(normalized) : null);
   const previewMeta = previewKind ? kindMeta[previewKind] : null;
   const PreviewIcon = previewMeta?.icon ?? Link2;
-  const previewTitle = host ? titleFromUrl(normalized) : '';
+  const previewTitle = remotePreview?.title || (host ? titleFromUrl(normalized) : '');
+  const previewHost = remotePreview?.siteName || host;
+  const previewDuration = remotePreview
+    ? resourceTimeLabel(
+        remotePreview.kind,
+        remotePreview.readingMinutes,
+        remotePreview.durationMinutes,
+      )
+    : null;
+
+  useEffect(() => {
+    if (!open || !host) {
+      setRemotePreview(null);
+      setPreviewLoading(false);
+      setPreviewError('');
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setPreviewLoading(true);
+      setPreviewError('');
+      try {
+        const metadata = await previewResource(normalized);
+        if (!cancelled) {
+          setRemotePreview(metadata);
+          setPreviewImageFailed(false);
+        }
+      } catch (previewFailure) {
+        if (!cancelled) {
+          setRemotePreview(null);
+          setPreviewError(apiErrorMessage(previewFailure));
+        }
+      } finally {
+        if (!cancelled) setPreviewLoading(false);
+      }
+    }, 420);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, host, normalized]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -164,7 +215,7 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
                       Archive something worth keeping
                     </h3>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-app-muted">
-                      Arcivo keeps the link, a reader copy and the details that help you find it later.
+                      Arcivo fetches the title, description, thumbnail, author and source for any link — then keeps it organised.
                     </p>
                   </div>
                 </div>
@@ -226,21 +277,88 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
                       animate={{ opacity: 1, y: 0, height: 'auto' }}
                       exit={{ opacity: 0, y: -6, height: 0 }}
                       className="overflow-hidden">
-                      <div className="flex items-center gap-3 rounded-xl border border-app-border/10 bg-app-hover/5 p-2.5">
-                        <span
-                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr text-white ${previewMeta.gradient}`}>
-                          <PreviewIcon className="h-4 w-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="truncate text-[12px] font-semibold text-app-text">{previewTitle}</p>
-                          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] text-app-subtle">
-                            <span className="font-mono">{host}</span>
-                            <span className="rounded-full bg-app-accent/10 px-1.5 py-0.5 font-medium text-app-accent">
-                              Detected: {previewMeta.label}
+                      <div className="overflow-hidden rounded-xl border border-app-border/10 bg-app-hover/5">
+                        {remotePreview?.thumbnailUrl && !previewImageFailed && (
+                          <div className="relative h-32 w-full overflow-hidden bg-app-hover/10">
+                            <img
+                              src={remotePreview.thumbnailUrl}
+                              alt=""
+                              referrerPolicy="no-referrer"
+                              onError={() => setPreviewImageFailed(true)}
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute left-2.5 top-2.5 rounded-md border border-white/20 bg-black/45 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white backdrop-blur-sm">
+                              {previewMeta.label}
                             </span>
-                          </p>
+                          </div>
+                        )}
+                        <div className="flex items-start gap-3 p-2.5">
+                          {!remotePreview?.thumbnailUrl || previewImageFailed ? (
+                            <span
+                              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr text-white ${previewMeta.gradient}`}>
+                              {previewLoading ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <PreviewIcon className="h-4 w-4" />
+                              )}
+                            </span>
+                          ) : null}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[12px] font-semibold text-app-text">{previewTitle}</p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-app-subtle">
+                              {previewHost && (
+                                <span className="flex items-center gap-1 font-mono">
+                                  {remotePreview?.faviconUrl && (
+                                    <img
+                                      src={remotePreview.faviconUrl}
+                                      alt=""
+                                      referrerPolicy="no-referrer"
+                                      onError={(event) => {
+                                        event.currentTarget.style.display = 'none';
+                                      }}
+                                      className="h-3 w-3 rounded-sm"
+                                    />
+                                  )}
+                                  {previewHost}
+                                </span>
+                              )}
+                              {remotePreview?.author && (
+                                <span className="truncate">· {remotePreview.author}</span>
+                              )}
+                            </div>
+                            {remotePreview?.description && (
+                              <p className="mt-1.5 line-clamp-2 text-[10.5px] leading-relaxed text-app-muted">
+                                {remotePreview.description}
+                              </p>
+                            )}
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              <span className="rounded-full bg-app-accent/10 px-1.5 py-0.5 text-[9px] font-medium text-app-accent">
+                                {previewMeta.label}
+                              </span>
+                              {remotePreview && previewDuration && (
+                                <span className="rounded-full bg-app-hover/10 px-1.5 py-0.5 text-[9px] font-medium text-app-muted">
+                                  {previewDuration}
+                                </span>
+                              )}
+                              {previewLoading && (
+                                <span className="flex items-center gap-1 text-[9px] text-app-subtle">
+                                  <Loader2 className="h-2.5 w-2.5 animate-spin" /> Fetching metadata…
+                                </span>
+                              )}
+                              {remotePreview && !previewLoading && (
+                                <span className="flex items-center gap-1 text-[9px] text-emerald-600 dark:text-emerald-400">
+                                  <Check className="h-2.5 w-2.5" /> Metadata found
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </div>
+                      {previewError && (
+                        <p className="mt-1.5 text-[10px] leading-relaxed text-amber-600 dark:text-amber-400">
+                          {previewError} You can still archive the link — metadata will be added when available.
+                        </p>
+                      )}
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -302,7 +420,7 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
               <div className="flex shrink-0 flex-col gap-3 border-t border-app-border/10 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                 <span className="flex items-center gap-1.5 text-[10px] text-app-subtle">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-                  Reader copy + metadata included
+                  Link + fetched metadata stored
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -327,7 +445,7 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
                     )}
                     {phase === 'idle' && (
                       <>
-                        <Link2 className="h-3.5 w-3.5" /> Archive page
+                        <Link2 className="h-3.5 w-3.5" /> Archive link
                       </>
                     )}
                   </button>

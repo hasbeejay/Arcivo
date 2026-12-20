@@ -492,4 +492,175 @@ describe('Search, filters, tags, collections and favorites (e2e)', () => {
         .expect(404);
     });
   });
+
+  describe('universal link metadata preview and refresh', () => {
+    it('requires authentication for preview and metadata refresh', async () => {
+      await request(app.getHttpServer())
+        .post('/api/v1/resources/preview')
+        .send({ url: 'https://example.com/article' })
+        .expect(401);
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/resources/${bookId}/refresh-metadata`)
+        .expect(401);
+    });
+
+    it('previews deterministic fallback metadata in offline tests', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/resources/preview')
+        .set(auth(token))
+        .send({ url: 'https://example.com/some-article' })
+        .expect(200);
+
+      expect(res.body.title).toBe('example.com');
+      expect(res.body.resourceType).toBe('GENERAL');
+      expect(res.body.kind).toBe('article');
+      expect(res.body.source).toBe('fallback');
+      expect(res.body.faviconUrl).toContain('example.com');
+      expect(res.body.thumbnailUrl).toBeNull();
+    });
+
+    it('uses active-tab page metadata hints for previews', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/resources/preview')
+        .set(auth(token))
+        .send({
+          url: 'https://example.com/field-guide',
+          pageMetadata: {
+            title: 'Field Guide to Metadata',
+            description: 'How link previews are assembled.',
+            thumbnailUrl: 'https://cdn.example.com/guide.jpg',
+            faviconUrl: 'https://example.com/favicon.ico',
+            siteName: 'Example Notes',
+            author: 'Ada Lovelace',
+          },
+        })
+        .expect(200);
+
+      expect(res.body.title).toBe('Field Guide to Metadata');
+      expect(res.body.description).toBe('How link previews are assembled.');
+      expect(res.body.thumbnailUrl).toBe('https://cdn.example.com/guide.jpg');
+      expect(res.body.siteName).toBe('Example Notes');
+      expect(res.body.author).toBe('Ada Lovelace');
+      expect(res.body.source).toBe('page');
+      expect(res.body.resourceType).toBe('ARTICLE');
+    });
+
+    it('previews music links as MUSIC resources', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/resources/preview')
+        .set(auth(token))
+        .send({
+          url: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT',
+          pageMetadata: {
+            title: 'Never Gonna Give You Up',
+            description: 'Song by Rick Astley',
+            author: 'Rick Astley',
+            siteName: 'Spotify',
+          },
+        })
+        .expect(200);
+
+      expect(res.body.resourceType).toBe('MUSIC');
+      expect(res.body.kind).toBe('music');
+      expect(res.body.author).toBe('Rick Astley');
+      expect(res.body.readingMinutes).toBe(3);
+    });
+
+    it('stores page metadata hints when creating resources', async () => {
+      const reel = await request(app.getHttpServer())
+        .post('/api/v1/resources')
+        .set(auth(token))
+        .send({
+          url: 'https://www.instagram.com/reel/CqNJj7PM4vC/',
+          tags: ['reels'],
+          pageMetadata: {
+            title: 'Reel by @chef',
+            description: 'A pasta trick worth saving.',
+            thumbnailUrl: 'https://cdn.example.com/reel.jpg',
+            faviconUrl: 'https://www.instagram.com/favicon.ico',
+            siteName: 'Instagram',
+            author: '@chef',
+          },
+        })
+        .expect(201);
+
+      expect(reel.body.resourceType).toBe('VIDEO');
+      expect(reel.body.title).toBe('Reel by @chef');
+      expect(reel.body.description).toBe('A pasta trick worth saving.');
+      expect(reel.body.thumbnailUrl).toBe('https://cdn.example.com/reel.jpg');
+      expect(reel.body.faviconUrl).toBe('https://www.instagram.com/favicon.ico');
+      expect(reel.body.siteName).toBe('Instagram');
+      expect(reel.body.author).toBe('@chef');
+
+      const song = await request(app.getHttpServer())
+        .post('/api/v1/resources')
+        .set(auth(token))
+        .send({
+          url: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT',
+          tags: ['music'],
+          pageMetadata: {
+            title: 'Never Gonna Give You Up',
+            description: 'Song by Rick Astley on Spotify',
+            thumbnailUrl: 'https://cdn.example.com/cover.jpg',
+            siteName: 'Spotify',
+            author: 'Rick Astley',
+          },
+        })
+        .expect(201);
+
+      expect(song.body.resourceType).toBe('MUSIC');
+      expect(song.body.siteName).toBe('Spotify');
+      expect(song.body.author).toBe('Rick Astley');
+      expect(song.body.readingMinutes).toBe(3);
+
+      const musicList = await request(app.getHttpServer())
+        .get('/api/v1/resources?type=music')
+        .set(auth(token))
+        .expect(200);
+      expect(musicList.body.map((item: { id: string }) => item.id)).toContain(song.body.id);
+
+      const search = await request(app.getHttpServer())
+        .get('/api/v1/resources?q=rick%20astley')
+        .set(auth(token))
+        .expect(200);
+      expect(search.body.map((item: { id: string }) => item.id)).toContain(song.body.id);
+    });
+
+    it('refreshes metadata for owned resources only', async () => {
+      const refreshed = await request(app.getHttpServer())
+        .post(`/api/v1/resources/${bookId}/refresh-metadata`)
+        .set(auth(token))
+        .expect(200);
+      expect(refreshed.body.id).toBe(bookId);
+      expect(refreshed.body.title).toBe('Learning PostgreSQL');
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/resources/${bookId}/refresh-metadata`)
+        .set(auth(otherToken))
+        .expect(404);
+
+      await request(app.getHttpServer())
+        .post('/api/v1/resources/00000000-0000-0000-0000-000000000000/refresh-metadata')
+        .set(auth(token))
+        .expect(404);
+    });
+
+    it('rejects unknown page metadata fields and invalid URLs', async () => {
+      await request(app.getHttpServer())
+        .post('/api/v1/resources/preview')
+        .set(auth(token))
+        .send({
+          url: 'https://example.com/article',
+          pageMetadata: { title: 'Hi', unexpected: 'nope' },
+        })
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .post('/api/v1/resources/preview')
+        .set(auth(token))
+        .send({ url: 'javascript:alert(1)' })
+        .expect(400);
+    });
+  });
 });

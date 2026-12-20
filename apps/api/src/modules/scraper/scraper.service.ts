@@ -36,6 +36,7 @@ export {
   secondsToMinutes,
 };
 export type { PageMetadataHints, ScrapedMetadata, ScrapedResourceType, ScrapedSource };
+export { parseHtmlMetadata, parseSpotifyEmbed, parseTweetEmbed };
 
 const BROWSER_HEADERS = {
   'User-Agent':
@@ -582,7 +583,8 @@ export class ScraperService {
           url,
           title: cleanText(fullName, 300),
           description: cleanText(
-            data.description || `GitHub repository${metaBits.length ? ` · ${metaBits.join(' · ')}` : ''}`,
+            [data.description, ...metaBits].filter(Boolean).join(' · ') ||
+              'GitHub repository',
             1200,
           ),
           thumbnailUrl: `https://opengraph.githubassets.com/1/${fullName}`,

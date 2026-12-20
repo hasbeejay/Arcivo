@@ -8,7 +8,15 @@ import type {
   WorkspaceTag,
 } from '../data/workspace';
 
-export type ApiResourceType = 'ARTICLE' | 'VIDEO' | 'BOOK' | 'PAPER' | 'CODE' | 'THREAD' | 'GENERAL';
+export type ApiResourceType =
+  | 'ARTICLE'
+  | 'VIDEO'
+  | 'BOOK'
+  | 'PAPER'
+  | 'CODE'
+  | 'THREAD'
+  | 'MUSIC'
+  | 'GENERAL';
 
 interface ApiFolder {
   id: string;
@@ -38,10 +46,13 @@ interface ApiResource {
   isArchived: boolean;
   hasSnapshot: boolean;
   readingMinutes: number;
+  durationMinutes?: number | null;
   aiSummary: string[];
   note: ApiNote | null;
   thumbnailUrl?: string | null;
   faviconUrl?: string | null;
+  siteName?: string | null;
+  author?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -72,6 +83,7 @@ const kindByType: Record<ApiResourceType, ResourceKind> = {
   PAPER: 'paper',
   CODE: 'code',
   THREAD: 'thread',
+  MUSIC: 'music',
   GENERAL: 'article',
 };
 
@@ -82,6 +94,7 @@ const typeByKind: Record<ResourceKind, ApiResourceType> = {
   paper: 'PAPER',
   code: 'CODE',
   thread: 'THREAD',
+  music: 'MUSIC',
 };
 
 function toFolder(folder: ApiFolder): WorkspaceFolder {
@@ -126,10 +139,13 @@ function toResource(resource: ApiResource): WorkspaceResource {
     isFavorite: resource.isFavorite,
     createdAt: resource.createdAt,
     readingMinutes: resource.readingMinutes,
+    durationMinutes: resource.durationMinutes ?? null,
     hasSnapshot: resource.hasSnapshot,
     aiSummary: resource.aiSummary,
     thumbnailUrl: resource.thumbnailUrl ?? null,
     faviconUrl: resource.faviconUrl ?? null,
+    siteName: resource.siteName ?? null,
+    author: resource.author ?? null,
     note: resource.note ?? undefined,
   };
 }
@@ -161,6 +177,27 @@ export async function fetchWorkspace(): Promise<WorkspaceSnapshot> {
 export async function fetchTags(): Promise<WorkspaceTag[]> {
   const { data } = await api.get<ApiTag[]>('/tags');
   return data.map(toTag);
+}
+
+export interface ResourcePreview {
+  url: string;
+  title: string;
+  description: string;
+  resourceType: ApiResourceType;
+  kind: ResourceKind;
+  thumbnailUrl: string | null;
+  faviconUrl: string | null;
+  siteName: string | null;
+  author: string | null;
+  durationMinutes: number | null;
+  readingMinutes: number;
+  source: string;
+}
+
+/** Fetch title, description, thumbnail and source details without saving. */
+export async function previewResource(url: string): Promise<ResourcePreview> {
+  const { data } = await api.post<ResourcePreview>('/resources/preview', { url });
+  return data;
 }
 
 export interface ResourceQueryInput {
@@ -238,6 +275,12 @@ export async function updateResource(
     ...(input.kind !== undefined ? { resourceType: typeByKind[input.kind] } : {}),
   });
 
+  return toResource(data);
+}
+
+/** Re-fetch link metadata for an existing archive item. */
+export async function refreshResourceMetadata(id: string): Promise<WorkspaceResource> {
+  const { data } = await api.post<ApiResource>(`/resources/${id}/refresh-metadata`);
   return toResource(data);
 }
 

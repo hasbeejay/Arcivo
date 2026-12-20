@@ -3,6 +3,7 @@ import {
   Code2,
   FileText,
   MessagesSquare,
+  Music2,
   PlayCircle,
   ScrollText,
   type LucideIcon,
@@ -10,7 +11,7 @@ import {
 
 export type WorkspaceTab = 'home' | 'favorites' | 'recent' | 'notes';
 
-export type ResourceKind = 'article' | 'video' | 'book' | 'paper' | 'code' | 'thread';
+export type ResourceKind = 'article' | 'video' | 'book' | 'paper' | 'code' | 'thread' | 'music';
 
 export interface WorkspaceFolder {
   id: string;
@@ -52,10 +53,13 @@ export interface WorkspaceResource {
   isFavorite: boolean;
   createdAt: string;
   readingMinutes: number;
+  durationMinutes?: number | null;
   hasSnapshot: boolean;
   aiSummary: string[];
   thumbnailUrl?: string | null;
   faviconUrl?: string | null;
+  siteName?: string | null;
+  author?: string | null;
   note?: WorkspaceNote;
 }
 
@@ -101,6 +105,12 @@ export const kindMeta: Record<
     icon: MessagesSquare,
     note: 'Thread flattened',
   },
+  music: {
+    label: 'Music',
+    gradient: 'from-brand-berry-700 via-brand-berry-500 to-brand-caramel-500',
+    icon: Music2,
+    note: 'Audio details saved',
+  },
 };
 
 export function safeHostname(url: string): string {
@@ -122,13 +132,19 @@ export function hostnameFromInput(value: string): string | null {
 
 export function guessKind(url: string): ResourceKind {
   const host = safeHostname(url).toLowerCase();
-  if (host.includes('youtube') || host.includes('vimeo')) return 'video';
-  if (host.includes('arxiv') || host.includes('doi.org') || host.includes('acm.org')) return 'paper';
+  if (host.includes('spotify') || host.includes('soundcloud') || host.includes('bandcamp') || host === 'music.apple.com') {
+    return 'music';
+  }
+  if (host.includes('youtube') || host.includes('youtu.be') || host.includes('vimeo') || host.includes('tiktok') || host.includes('twitch')) {
+    return 'video';
+  }
+  if (host.includes('instagram') && /(reel|reels|\/tv\/)/i.test(url)) return 'video';
+  if (host.includes('arxiv') || host.includes('doi.org') || host.includes('acm.org') || host.includes('ieee')) return 'paper';
   if (host.includes('github') || host.includes('gitlab')) return 'code';
   if (host.includes('twitter') || host.includes('x.com') || host.includes('reddit') || host.includes('ycombinator')) {
     return 'thread';
   }
-  if (host.includes('book') || host.includes('goodreads')) return 'book';
+  if (host.includes('book') || host.includes('goodreads') || host.includes('openlibrary')) return 'book';
   return 'article';
 }
 
@@ -170,6 +186,18 @@ export function readingLabel(minutes: number): string {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest ? `${hours}h ${rest}m` : `${hours}h`;
+}
+
+/** Human label for the time an archived item needs, with media-aware wording. */
+export function resourceTimeLabel(
+  kind: ResourceKind,
+  readingMinutes: number,
+  durationMinutes?: number | null,
+): string {
+  const minutes = durationMinutes && durationMinutes > 0 ? durationMinutes : readingMinutes;
+  if (kind === 'music') return `${minutes} min listen`;
+  if (kind === 'video') return `${minutes} min watch`;
+  return readingLabel(minutes);
 }
 
 export type SortMode = 'relevance' | 'newest' | 'oldest' | 'title';

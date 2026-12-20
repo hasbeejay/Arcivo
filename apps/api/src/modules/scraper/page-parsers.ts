@@ -138,7 +138,11 @@ function parseJsonLdMetadata(html: string, baseUrl: string): ParsedPageMetadata 
       if (!title) continue;
       const description = firstString(node.description) ?? firstString(node.abstract);
       const image = imageFromJsonLd(node.image ?? node.thumbnailUrl, baseUrl);
-      const author = firstString(node.author) ?? firstString(node.creator) ?? firstString(node.actor);
+      const author =
+        firstString(node.author) ??
+        firstString(node.creator) ??
+        firstString(node.byArtist) ??
+        firstString(node.actor);
       const publisher = firstString(node.publisher);
       const durationMinutes = parseJsonLdDuration(node.duration);
       const resourceType = mapLdType(node['@type']);

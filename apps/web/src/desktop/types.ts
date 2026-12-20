@@ -41,6 +41,7 @@ const kindTitles: Record<ResourceKind, string> = {
   paper: 'Papers',
   code: 'Code',
   thread: 'Threads',
+  music: 'Music',
 };
 
 const smartTitles: Record<SmartView, string> = {

@@ -18,22 +18,26 @@
 
 Arcivo is a full-stack personal internet archive and knowledge workspace. After signing in, users land on a macOS-inspired desktop with a menu bar, magnifying dock, movable/minimizable windows, desktop icons, and a Finder-style explorer. Saved resources live in folders, can be tagged, favorited, collected into curated lists, annotated with markdown notes, searched with ranked full-text search, and filtered server-side by type, folder, tag, and favorite status.
 
+**Core archive flow:** save **any** link — articles, YouTube videos, Instagram reels, Spotify/SoundCloud music, books, GitHub repos, X/Twitter threads, or any website. Arcivo fetches its metadata (title, description, thumbnail, favicon, site name, author, duration when available) and stores it as an organized archive item, both from the web app's Save modal (with live preview) and from the Chrome extension (paste any link or use the active tab, preview the metadata, then save).
+
 ### Implemented Features
 - **macOS-style desktop:** menu bar, magnifying dock, animated window manager (focus, genie minimize, zoom, compact breakpoint), persisted desktop icons with drag layout, folder/collection/desktop context menus, Spotlight (`⌘K`/`⌘Space`), keyboard shortcuts.
-- **Finder explorer:** smart views (All Saves, Liked, Recent, Notes), library kinds, folders, **Collections** (create inline, drag saves in, remove saves, rename/delete via context menu), grid/list layouts, sorting.
-- **Search & filters:** debounced server-side search (`GET /resources?q=...`) with relevance ranking, fuzzy/prefix matching, note/tag/folder-name matching; filter popover for **type, tags (AND), folder, Liked only**; active filter pills; sort by relevance/newest/oldest/title.
+- **Finder explorer:** smart views (All Saves, Liked, Recent, Notes), library kinds including **Music**, folders, **Collections** (create inline, drag saves in, remove saves, rename/delete via context menu), grid/list layouts, sorting.
+- **Search & filters:** debounced server-side search (`GET /resources?q=...`) with relevance ranking, fuzzy/prefix matching, note/tag/folder-name matching; filter popover for **type (incl. Music), tags (AND), folder, Liked only**; active filter pills; sort by relevance/newest/oldest/title.
 - **Complete CRUD for 6 entities:** Resources, Folders, Notes (standalone + resource-linked), Tags, Collections (+ ordered items), Favorites.
-- **Metadata enrichment on save:** Open Graph scraper via Cheerio; Open Library and Google Books book adapters; YouTube Data API v3 when a key is configured (with thumbnail fallback otherwise).
+- **Universal metadata enrichment:** provider-aware scraper for **any http(s) link**: generic Open Graph/Twitter/JSON-LD HTML parsing; YouTube oEmbed (YouTube Data API v3 when a key is configured); Spotify oEmbed + embed payload; X/Twitter oEmbed; Instagram embed (best-effort) + fallback; GitHub repo API; SoundCloud/Vimeo/TikTok oEmbed; Open Library → Google Books; deterministic URL fallback that still saves the link. Results store `title`, `description`, `thumbnailUrl`, `faviconUrl`, `siteName`, `author`, `durationMinutes`, and a `MUSIC` resource type.
+- **Live preview & metadata refresh:** `POST /resources/preview` previews fetched metadata in the web Save modal and the extension popup before saving; `POST /resources/:id/refresh-metadata` re-fetches metadata for an existing archive item from the resource drawer.
 - **Appearance & account:** light/dark theme, hue/preset accents, wallpapers + custom wallpaper upload, reduced-motion support, profile name/username/avatar upload, password change, account dropdown with Log Out.
 - **Notes app:** standalone markdown notes window with CRUD, plus notes attached to resources.
-- **Chrome extension (MV3):** email/password sign-in, session storage, save the active tab into a folder with tags; shared backend with the web app.
+- **Chrome extension (MV3):** email/password sign-in, session storage, editable link field prefilled from the active tab, live metadata preview for pasted/current links (DOM extraction fallback via content script), folder + optional tags, save to the archive. Shared backend with the web app.
 - **Demo account:** `demo@arcivo.app` / `Demo1234!` (also shows on the `/auth` page).
 
 ### Not Implemented (honest status)
 - Google Gemini AI summaries/tags are **not implemented**; `aiSummary` is an empty array and the UI shows an empty state.
 - Reader-mode snapshots (`@mozilla/readability`) are **not implemented**; `hasSnapshot` is always `false`.
 - Google Sign-In is fully wired in API/web, but requires a real OAuth client ID. Without `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` the API returns `503` for `/auth/google` and the web button is disabled with a setup hint.
-- YouTube Data API v3 only runs when `YOUTUBE_API_KEY` is set; otherwise links use a deterministic thumbnail and title/description fallback.
+- Instagram and some social sites block server-side scraping; those links are archived with best-effort/fallback metadata, and the extension can contribute metadata extracted from the active tab's DOM.
+- YouTube works without a key via oEmbed + thumbnail fallback; duration and richer description require `YOUTUBE_API_KEY` (YouTube Data API v3).
 
 See [docs/SPRINT_PLAN.md](docs/SPRINT_PLAN.md) for the full iteration plan, ownership, status and deferred backlog.
 
@@ -47,7 +51,7 @@ Arcivo/
 │   ├── api/                      # NestJS REST API + metadata scraper
 │   │   ├── prisma/
 │   │   │   ├── schema.prisma     # User, Folder, Resource, Note, Tag, ResourceTag, Collection, CollectionItem
-│   │   │   └── migrations/       # 6 migrations incl. FTS/trigram/planner indexes + collections
+│   │   │   └── migrations/       # 7 migrations incl. FTS/trigram/planner indexes, collections, rich metadata + MUSIC
 │   │   ├── src/
 │   │   │   ├── modules/
 │   │   │   │   ├── auth/         # Register/login/refresh/me/profile/password/extension token
@@ -58,7 +62,7 @@ Arcivo/
 │   │   │   │   ├── collections/  # Collection CRUD + ordered items
 │   │   │   │   ├── favorites/    # Favorites list/add/remove
 │   │   │   │   ├── search/       # Combined resource + note search with excerpts
-│   │   │   │   └── scraper/      # Open Graph, Open Library, Google Books, YouTube adapter
+│   │   │   │   └── scraper/      # Universal metadata: OG/Twitter/JSON-LD, YouTube, Spotify, X, GitHub, books, fallback
 │   │   │   └── database/         # PrismaService
 │   │   └── test/                 # Vitest E2E specs (app, auth, resources, notes/profile, search-crud)
 │   │
@@ -95,9 +99,9 @@ Arcivo/
 | **ORM / Migrations** | Prisma 6 | Type-safe client; SQL migrations checked into `apps/api/prisma/migrations`. |
 | **Frontend** | React 18 + Vite 6 + TypeScript | Lazy-loaded workspace, Zustand auth, Axios client with refresh retry. |
 | **Styling / Motion** | Tailwind CSS + Lucide + Motion | Palette anchored in sage `#96B49E`, cream `#FFCEAB`, coral `#FF847C`, raspberry `#E84A5F`, ink `#2A363B`; reduced-motion respected. |
-| **Scraping** | Axios + Cheerio | Open Graph tags, Open Library API, Google Books API, YouTube Data API v3 (key-gated). |
-| **Extension** | Chrome Manifest V3 | Popup + background service worker + content script. |
-| **Tests** | Vitest + Supertest + SWC | 11 unit tests, 47 E2E tests. |
+| **Scraping** | Axios + Cheerio | Generic OG/Twitter/JSON-LD parsing plus YouTube, Spotify, X/Twitter, GitHub, SoundCloud/Vimeo/TikTok, Open Library and Google Books adapters with deterministic fallback. |
+| **Extension** | Chrome Manifest V3 | Popup + background service worker + `<all_urls>` content script for DOM metadata fallback and paste-link archiving. |
+| **Tests** | Vitest + Supertest + SWC | 18 unit tests, 54 E2E tests. |
 
 ---
 
@@ -105,7 +109,7 @@ Arcivo/
 
 | Entity | Create | Read | Update | Delete |
 | :--- | :--- | :--- | :--- | :--- |
-| **Resource** | `POST /resources` (scrapes/enriches metadata) | `GET /resources`, `GET /resources/:id` | `PATCH /resources/:id` (title, description, type, folder, tags, favorite, note) | `DELETE /resources/:id` |
+| **Resource** | `POST /resources` (scrapes/enriches metadata; accepts optional `pageMetadata` hints) | `GET /resources`, `GET /resources/:id` | `PATCH /resources/:id` (title, description, type, folder, tags, favorite, note) | `DELETE /resources/:id` |
 | **Folder** | `POST /folders` | `GET /folders` (with counts) | `PATCH /folders/:id` (name, color, description) | `DELETE /folders/:id` (resources unfiled) |
 | **Note** | `POST /notes` or `note` field on resource | `GET /notes` or resource `note` | `PATCH /notes/:id` | `DELETE /notes/:id` |
 | **Tag** | `POST /tags` (auto-created on save too) | `GET /tags` (with counts) | `PATCH /tags/:id` (rename/recolor) | `DELETE /tags/:id` (unlinks from resources) |
@@ -134,7 +138,7 @@ Migration `apps/api/prisma/migrations/20261219090000_search_tags_collections/mig
 | Param | Type | Behaviour |
 | :--- | :--- | :--- |
 | `q` | string (≤120) | Ranked full-text + fuzzy search. Ranking = `ts_rank_cd(search_vector, websearch_to_tsquery('english', q)) + similarity(title, q)`; also matches `ILIKE` across title/description/url/tag name/note title+body/folder name. Falls back to Prisma `contains` if raw SQL fails. |
-| `type` | ResourceType enum (case-insensitive) | `ARTICLE`, `VIDEO`, `BOOK`, `PAPER`, `CODE`, `THREAD`, `GENERAL` |
+| `type` | ResourceType enum (case-insensitive) | `ARTICLE`, `VIDEO`, `BOOK`, `PAPER`, `CODE`, `THREAD`, `MUSIC`, `GENERAL` |
 | `folderId` | UUID | Resources in that folder (ownership validated on writes). |
 | `favorite` | boolean (`true`/`false`) | Filter liked state. |
 | `tags` | comma-separated names | **AND** semantics: every listed tag must be attached. |
@@ -150,14 +154,20 @@ Migration `apps/api/prisma/migrations/20261219090000_search_tags_collections/mig
 
 | Integration | Endpoint / Library | Trigger | Status |
 | :--- | :--- | :--- | :--- |
-| Universal Open Graph | Cheerio fetch of target URL (`og:title`, `og:description`, `og:image`, `<title>`) | Any URL on resource create; fast favicon service URL | ✅ Live (best-effort, 6 s timeout, skipped under `NODE_ENV=test`) |
+| Generic Open Graph / Twitter / JSON-LD | Cheerio fetch of target URL (`og:*`, `twitter:*`, JSON-LD, `<title>`, meta description, author, favicon) | Any http(s) URL on preview/create/refresh; relative URLs resolved | ✅ Live (best-effort, 6 s timeout, skipped under `NODE_ENV=test`) |
+| YouTube | oEmbed (`youtube.com/oembed`) + `i.ytimg.com` thumbnail; YouTube Data API v3 (`snippet,contentDetails`) | `youtube.com`, `youtu.be`, Shorts | ✅ Live via oEmbed; Data API **key-gated** by `YOUTUBE_API_KEY` for duration/description |
+| Spotify | oEmbed + embed page `__NEXT_DATA__` payload | `open.spotify.com` tracks/episodes/albums/playlists | ✅ Live (music kind, artist, duration, cover art) |
+| X / Twitter | oEmbed (`publish.twitter.com/oembed`) | `twitter.com`, `x.com` status links | ✅ Live (thread kind, author, text) |
+| GitHub | REST API (`api.github.com/repos/:owner/:repo`) | Repo links (fallback for gists/other) | ✅ Live (code kind, description, language, stars, owner, OG image) |
+| SoundCloud / Vimeo / TikTok | oEmbed endpoints | Matching links | ✅ Live (best-effort) |
+| Instagram | Embed page metadata (best-effort) + deterministic fallback | `instagram.com/reel|p|tv/...` | ⚠️ Best-effort — login walls often return fallback metadata; extension DOM hints improve accuracy |
 | Open Library Books API | `https://openlibrary.org/api/books?bibkeys=ISBN:{isbn}&format=json&jscmd=data` | ISBN in URL path/query on `openlibrary.org`, `books.google`, `goodreads` | ✅ Live (tried first) |
 | Google Books API | `https://www.googleapis.com/books/v1/volumes` | Same ISBN URLs when Open Library misses; `books.google` volume `id` URLs | ✅ Live (optional `GOOGLE_BOOKS_API_KEY`) |
-| YouTube Data API v3 | `https://www.googleapis.com/youtube/v3/videos` (`snippet,contentDetails`) | `youtube.com` / `youtu.be` links | ✅ Implemented, **key-gated** by `YOUTUBE_API_KEY`; falls back to `img.youtube.com` thumbnail + title when key is absent |
+| Deterministic fallback | URL hostname + path parsing | Any URL whose providers fail/time out | ✅ Always succeeds (`source: "fallback"`) |
 | Google Gemini AI | — | — | ❌ Not implemented (see Backlog) |
 | Readability snapshots | — | — | ❌ Not implemented (see Backlog) |
 
-Scraped `thumbnailUrl` and `faviconUrl` are stored on `Resource` and returned by the API. Metadata enrichment runs on create only and is best-effort: scrape failures never block saving.
+Scraped `title`, `description`, `thumbnailUrl`, `faviconUrl`, `siteName`, `author`, `durationMinutes`, `readingMinutes`, and `resourceType` are stored on `Resource` and returned by the API. Metadata enrichment runs on create (and on `/preview` / `/refresh-metadata`) and is best-effort: scrape failures never block saving. When the scraper falls back and the caller supplied `pageMetadata` hints (e.g. from the extension's active tab DOM), the hints enrich the stored record.
 
 ---
 
@@ -178,10 +188,12 @@ All routes except `/auth/register`, `/auth/login`, `/auth/google`, `/auth/refres
 Token claims include `type` (`access` | `refresh` | `extension`); refresh tokens are accepted only by `/auth/refresh`.
 
 ### Resources (`/resources`)
-- `GET /` — list/search/filter with query params above; returns resources with folder, tags, latest note, reading time, `thumbnailUrl`, `faviconUrl`, `hasSnapshot`, `aiSummary`.
-- `POST /` — `{ url, title?, description?, resourceType?, folderId?, tags?, note? }` → creates resource, upserts tags, optional note, enriches metadata. Invalid URL `400`; unknown folder `404`.
+- `GET /` — list/search/filter with query params above; returns resources with folder, tags, latest note, reading time, `durationMinutes`, `thumbnailUrl`, `faviconUrl`, `siteName`, `author`, `hasSnapshot`, `aiSummary`.
+- `POST /preview` — `{ url, pageMetadata? }` → fetch metadata without saving (`title`, `description`, `resourceType`, `kind`, `thumbnailUrl`, `faviconUrl`, `siteName`, `author`, `durationMinutes`, `readingMinutes`, `source`). Used by the web Save modal and extension popup.
+- `POST /` — `{ url, title?, description?, resourceType?, folderId?, tags?, note?, pageMetadata? }` → creates resource, upserts tags, optional note, enriches metadata. `pageMetadata` accepts `{ title?, description?, thumbnailUrl?, faviconUrl?, siteName?, author? }`. Invalid URL or unknown nested field `400`; unknown folder `404`.
 - `GET /:id` — resource detail (`404` if not owned).
 - `PATCH /:id` — update title, description, resourceType, folderId (or `null` to unfile), tags, note, isFavorite.
+- `POST /:id/refresh-metadata` — re-fetch metadata for an owned resource and update stored fields (ownership checked, `404` otherwise; no-op under `NODE_ENV=test`).
 - `DELETE /:id` — permanently delete (`{ deleted: true }`).
 
 ### Folders (`/folders`)
@@ -267,8 +279,11 @@ erDiagram
         string description
         string thumbnail_url
         string favicon_url
-        enum resource_type
+        string site_name
+        string author
+        enum resource_type "ARTICLE|VIDEO|BOOK|PAPER|CODE|THREAD|MUSIC|GENERAL"
         int reading_minutes
+        int duration_minutes "nullable, audio/video length"
         text ai_summary
         boolean is_favorite
         boolean is_archived
@@ -382,7 +397,7 @@ Open `http://localhost:5173`, go to **Open workspace** / `/auth`, and sign in wi
 1. Build: `npm run build --workspace=apps/extension`.
 2. Open `chrome://extensions`, enable **Developer mode**.
 3. **Load unpacked** → select `apps/extension/dist`.
-4. The popup signs in with email/password (or demo account), stores a 90-day extension token in `chrome.storage.local`, and archives the active tab to a folder with optional tags. The API must be reachable at `http://localhost:4000`.
+4. The popup signs in with email/password (or demo account), stores a 90-day extension token in `chrome.storage.local`, and pre-fills the active tab's URL. Users can paste/edit **any** http(s) link, preview fetched metadata (title, description, thumbnail, source, author, duration), pick a folder and optional tags, and save it to the archive; the content script supplies DOM metadata fallback for the active tab. The API must be reachable at `http://localhost:4000` (adjust `host_permissions` for deployed API URLs).
 
 ---
 
@@ -402,9 +417,10 @@ npm run build --workspace=apps/extension
 ```
 
 Current verified status:
-- **Unit:** 11/11 passing (`src/app.controller.spec.ts`, `src/modules/scraper/scraper.service.spec.ts`).
-- **E2E:** 47/47 passing (`test/app.e2e-spec.ts`, `auth.e2e-spec.ts`, `resources.e2e-spec.ts`, `notes-profile.e2e-spec.ts`, `search-crud.e2e-spec.ts`), including ranked search, tag/folder/type/favorite/limit filters, search endpoint notes, tags CRUD/conflicts/ownership, collections CRUD/items/ownership, favorites isolation.
-- **UI:** headless Chrome verification of server search (`q=postgres&sort=relevance`), filter requests (`type`, `favorite`, `tags`), tag AND filtering, collection create/drag-add/remove, collection rename/delete via context menu, Settings → Tags create/rename/delete, and zero console errors.
+- **Unit:** 18/18 passing (`src/app.controller.spec.ts`, `src/modules/scraper/scraper.service.spec.ts`) — ISBN/duration/URL helpers, OG/JSON-LD/Spotify/X parsers, YouTube oEmbed + keyed Data API, Spotify, GitHub, X, book adapters, fallback.
+- **E2E:** 54/54 passing (`test/app.e2e-spec.ts`, `auth.e2e-spec.ts`, `resources.e2e-spec.ts`, `notes-profile.e2e-spec.ts`, `search-crud.e2e-spec.ts`), including ranked search, tag/folder/type/favorite/limit filters, search endpoint notes, tags/collections/favorites CRUD, universal metadata preview, page metadata hints, Music preview/filter/search, resource metadata refresh ownership, and DTO validation.
+- **Live metadata check:** demo login and `POST /resources/preview` verified against live YouTube, Spotify, GitHub, X, Open Library, generic page and Instagram fallback URLs.
+- **UI:** headless Chrome verification of server search, filters, tags CRUD, collections CRUD, drag-add/remove, context-menu rename/delete, Settings → Tags, and zero console errors (run for the search/CRUD milestone); Save modal live preview and Music/rich metadata rendering were built and type-checked.
 
 ---
 

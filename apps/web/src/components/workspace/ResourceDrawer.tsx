@@ -6,6 +6,8 @@ import {
   Clock,
   ExternalLink,
   Folder as FolderIcon,
+  Loader2,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Star,
@@ -14,7 +16,7 @@ import {
 } from 'lucide-react';
 import {
   kindMeta,
-  readingLabel,
+  resourceTimeLabel,
   safeHostname,
   timeAgo,
   type WorkspaceFolder,
@@ -26,10 +28,19 @@ interface ResourceDrawerProps {
   folder?: WorkspaceFolder;
   onClose: () => void;
   onToggleFavorite: (id: string) => void;
+  onRefreshMetadata?: (id: string) => Promise<void>;
 }
 
-export function ResourceDrawer({ resource, folder, onClose, onToggleFavorite }: ResourceDrawerProps) {
+export function ResourceDrawer({
+  resource,
+  folder,
+  onClose,
+  onToggleFavorite,
+  onRefreshMetadata,
+}: ResourceDrawerProps) {
   const [copied, setCopied] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState('');
   const copyTimer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -43,6 +54,8 @@ export function ResourceDrawer({ resource, folder, onClose, onToggleFavorite }: 
 
   useEffect(() => {
     setCopied(false);
+    setRefreshError('');
+    setRefreshing(false);
     return () => {
       if (copyTimer.current) window.clearTimeout(copyTimer.current);
     };
@@ -60,6 +73,19 @@ export function ResourceDrawer({ resource, folder, onClose, onToggleFavorite }: 
       copyTimer.current = window.setTimeout(() => setCopied(false), 1600);
     } catch {
       setCopied(false);
+    }
+  };
+
+  const refreshMetadata = async () => {
+    if (!resource || !onRefreshMetadata || refreshing) return;
+    setRefreshing(true);
+    setRefreshError('');
+    try {
+      await onRefreshMetadata(resource.id);
+    } catch (error) {
+      setRefreshError(error instanceof Error ? error.message : 'Could not refresh metadata.');
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -89,6 +115,20 @@ export function ResourceDrawer({ resource, folder, onClose, onToggleFavorite }: 
             transition={{ type: 'spring', stiffness: 300, damping: 34 }}
             className="relative flex h-full w-full max-w-md flex-col overflow-y-auto border-l border-app-border/10 bg-app-panel/95 shadow-2xl backdrop-blur-2xl">
             <div className={`relative h-36 shrink-0 overflow-hidden bg-gradient-to-tr p-4 ${meta.gradient}`}>
+              {resource.thumbnailUrl && (
+                <>
+                  <img
+                    src={resource.thumbnailUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    onError={(event) => {
+                      event.currentTarget.style.display = 'none';
+                    }}
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                  <span className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/35" />
+                </>
+              )}
               <span className="bg-dots absolute inset-0 opacity-20" />
               <Icon className="absolute -bottom-4 -right-2 h-32 w-32 rotate-[-10deg] text-white/15" />
 
@@ -117,8 +157,18 @@ export function ResourceDrawer({ resource, folder, onClose, onToggleFavorite }: 
 
               <div className="absolute inset-x-4 bottom-3.5 flex items-center gap-2">
                 <span className="flex items-center gap-1 rounded-md border border-white/15 bg-black/25 px-1.5 py-0.5 font-mono text-[9px] text-white/90 backdrop-blur-md">
-                  <span className="h-1 w-1 rounded-full bg-white/80" />
-                  {safeHostname(resource.url)}
+                  {resource.faviconUrl && (
+                    <img
+                      src={resource.faviconUrl}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      onError={(event) => {
+                        event.currentTarget.style.display = 'none';
+                      }}
+                      className="h-2.5 w-2.5 rounded-sm"
+                    />
+                  )}
+                  {resource.siteName || safeHostname(resource.url)}
                 </span>
                 {resource.hasSnapshot && (
                   <span className="flex items-center gap-1 rounded-md border border-white/15 bg-black/25 px-1.5 py-0.5 text-[9px] text-white/90 backdrop-blur-md">
@@ -131,10 +181,21 @@ export function ResourceDrawer({ resource, folder, onClose, onToggleFavorite }: 
             <div className="flex-1 p-5 sm:p-6">
               <div className="flex flex-wrap items-center gap-2 text-[10px] text-app-subtle">
                 <span className="flex items-center gap-1">
-                  <Clock className="h-3 w-3" /> {readingLabel(resource.readingMinutes)}
+                  <Clock className="h-3 w-3" />{' '}
+                  {resourceTimeLabel(
+                    resource.kind,
+                    resource.readingMinutes,
+                    resource.durationMinutes,
+                  )}
                 </span>
                 <span className="h-1 w-1 rounded-full bg-app-border/30" />
                 <span>Saved {timeAgo(resource.createdAt)}</span>
+                {resource.author && (
+                  <>
+                    <span className="h-1 w-1 rounded-full bg-app-border/30" />
+                    <span className="max-w-[180px] truncate">{resource.author}</span>
+                  </>
+                )}
                 {folder && (
                   <>
                     <span className="h-1 w-1 rounded-full bg-app-border/30" />
@@ -186,7 +247,7 @@ export function ResourceDrawer({ resource, folder, onClose, onToggleFavorite }: 
                   </ul>
                 ) : (
                   <p className="mt-2 text-[11px] text-app-subtle">
-                    Takeaways appear once the reader copy finishes processing.
+                    No AI summary yet — the link metadata, source details and your notes are always kept.
                   </p>
                 )}
               </div>
@@ -218,7 +279,28 @@ export function ResourceDrawer({ resource, folder, onClose, onToggleFavorite }: 
               )}
 
               <div className="mt-5 rounded-xl border border-app-border/10 bg-app-hover/5 p-3">
-                <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-app-subtle">Source</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-app-subtle">
+                    Source
+                  </p>
+                  {onRefreshMetadata && (
+                    <button
+                      type="button"
+                      onClick={() => void refreshMetadata()}
+                      disabled={refreshing}
+                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-semibold text-app-accent transition-colors hover:bg-app-accent/10 disabled:opacity-60">
+                      {refreshing ? (
+                        <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-2.5 w-2.5" />
+                      )}
+                      {refreshing ? 'Refreshing…' : 'Refresh metadata'}
+                    </button>
+                  )}
+                </div>
+                {resource.siteName && (
+                  <p className="mt-1 text-[11px] font-semibold text-app-text">{resource.siteName}</p>
+                )}
                 <a
                   href={resource.url}
                   target="_blank"
@@ -227,6 +309,9 @@ export function ResourceDrawer({ resource, folder, onClose, onToggleFavorite }: 
                   {resource.url}
                   <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                 </a>
+                {refreshError && (
+                  <p className="mt-1.5 text-[10px] text-rose-500">{refreshError}</p>
+                )}
               </div>
 
               <p className="mt-5 text-center text-[9px] text-app-subtle">

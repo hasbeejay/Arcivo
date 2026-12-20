@@ -39,6 +39,7 @@ import {
   fetchTags,
   fetchWorkspace,
   queryResources,
+  refreshResourceMetadata,
   removeCollectionItem,
   updateCollection as updateCollectionRequest,
   updateFolder as updateFolderRequest,
@@ -318,6 +319,19 @@ export default function Desktop() {
       setTags(await fetchTags());
     } catch {
       // Tag list refresh is best-effort; the save itself succeeded.
+    }
+  };
+
+  const handleRefreshMetadata = async (id: string) => {
+    try {
+      const updated = await refreshResourceMetadata(id);
+      setResources((current) =>
+        current.map((resource) => (resource.id === id ? updated : resource)),
+      );
+      notify('Metadata refreshed', updated.title, 'success');
+    } catch (error) {
+      notify('Could not refresh metadata', apiErrorMessage(error), 'error');
+      throw error;
     }
   };
 
@@ -997,6 +1011,7 @@ export default function Desktop() {
         folder={activeFolder}
         onClose={() => setActiveId(null)}
         onToggleFavorite={(id) => void handleToggleFavorite(id)}
+        onRefreshMetadata={handleRefreshMetadata}
       />
 
       <SaveModal

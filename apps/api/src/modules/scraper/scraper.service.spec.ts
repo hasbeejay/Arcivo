@@ -1,29 +1,121 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import axios from 'axios';
-import { ScraperService, extractIsbn, durationToMinutes } from './scraper.service.js';
+import {
+  ScraperService,
+  extractIsbn,
+  extractYouTubeId,
+  durationToMinutes,
+  secondsToMinutes,
+  inferResourceTypeFromUrl,
+  parseHtmlMetadata,
+  parseSpotifyEmbed,
+  parseTweetEmbed,
+} from './scraper.service.js';
 
 vi.mock('axios');
 
 const mockedAxios = vi.mocked(axios, true);
 
-describe('ScraperService helpers', () => {
-  it('extracts ISBN-13 from a URL path', () => {
+describe('Metadata helpers and parsers', () => {
+  it('extracts ISBN-13 and ISBN-10 values from URLs', () => {
     expect(extractIsbn('https://openlibrary.org/books/9780132350884')).toBe('9780132350884');
     expect(extractIsbn('https://openlibrary.org/isbn/978-0-13-235088-4')).toBe('9780132350884');
-  });
-
-  it('extracts ISBN-10 from a URL and returns null otherwise', () => {
     expect(extractIsbn('https://www.goodreads.com/book/show/0132350882')).toBe('0132350882');
     expect(extractIsbn('https://example.com/articles/123')).toBeNull();
     expect(extractIsbn('not a url')).toBeNull();
   });
 
-  it('converts ISO-8601 durations to minutes', () => {
+  it('converts ISO-8601 durations and raw seconds to minutes', () => {
     expect(durationToMinutes('PT1H2M3S')).toBe(62);
     expect(durationToMinutes('PT45S')).toBe(1);
     expect(durationToMinutes('PT2M')).toBe(2);
     expect(durationToMinutes(undefined)).toBeUndefined();
     expect(durationToMinutes('garbage')).toBeUndefined();
+    expect(secondsToMinutes(213)).toBe(4);
+    expect(secondsToMinutes('0')).toBeUndefined();
+  });
+
+  it('extracts YouTube ids and infers provider resource types', () => {
+    expect(extractYouTubeId('https://youtu.be/dQw4w9WgXcQ?t=10')).toBe('dQw4w9WgXcQ');
+    expect(extractYouTubeId('https://www.youtube.com/shorts/dQw4w9WgXcQ')).toBe('dQw4w9WgXcQ');
+    expect(inferResourceTypeFromUrl('https://open.spotify.com/track/123')).toBe('music');
+    expect(inferResourceTypeFromUrl('https://www.instagram.com/reel/abc/')).toBe('video');
+    expect(inferResourceTypeFromUrl('https://github.com/acme/tool')).toBe('code');
+    expect(inferResourceTypeFromUrl('https://example.com/post')).toBe('article');
+  });
+
+  it('parses Open Graph metadata with relative URL resolution and author', () => {
+    const parsed = parseHtmlMetadata(
+      `<html><head>
+        <meta property="og:title" content="Granular Sync" />
+        <meta property="og:description" content="A practical field guide." />
+        <meta property="og:image" content="/images/cover.png" />
+        <meta property="og:site_name" content="Field Notes" />
+        <meta name="author" content="Ada Lovelace" />
+        <meta property="og:type" content="article" />
+        <link rel="icon" href="/favicon.ico" />
+      </head></html>`,
+      'https://notes.example.com/posts/sync',
+    );
+    expect(parsed.title).toBe('Granular Sync');
+    expect(parsed.description).toBe('A practical field guide.');
+    expect(parsed.thumbnailUrl).toBe('https://notes.example.com/images/cover.png');
+    expect(parsed.faviconUrl).toBe('https://notes.example.com/favicon.ico');
+    expect(parsed.author).toBe('Ada Lovelace');
+    expect(parsed.resourceType).toBe('article');
+    expect(parsed.usedOpenGraph).toBe(true);
+  });
+
+  it('parses JSON-LD metadata for media items', () => {
+    const parsed = parseHtmlMetadata(
+      `<html><head><script type="application/ld+json">
+        {"@context":"https://schema.org","@type":"MusicRecording","name":"Night Drive",
+         "description":"Synthwave single","image":["https://cdn.example.com/art.jpg"],
+         "byArtist":{"@type":"MusicGroup","name":"Neon Coast"},"duration":"PT3M42S"}
+      </script></head></html>`,
+      'https://music.example.com/track/night-drive',
+    );
+    expect(parsed.title).toBe('Night Drive');
+    expect(parsed.author).toBe('Neon Coast');
+    expect(parsed.thumbnailUrl).toBe('https://cdn.example.com/art.jpg');
+    expect(parsed.resourceType).toBe('music');
+    expect(parsed.durationMinutes).toBe(4);
+    expect(parsed.usedJsonLd).toBe(true);
+  });
+
+  it('parses Spotify embed __NEXT_DATA__ for track metadata', () => {
+    const html = `<html><body><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+      props: {
+        pageProps: {
+          state: {
+            data: {
+              entity: {
+                type: 'track',
+                name: 'Night Drive',
+                title: 'Night Drive',
+                artists: [{ name: 'Neon Coast' }],
+                duration: 213560,
+                coverArt: { sources: [{ url: 'https://i.scdn.co/image/abc123' }] },
+              },
+            },
+          },
+        },
+      },
+    })}</script></body></html>`;
+    const info = parseSpotifyEmbed(html, 'https://open.spotify.com/track/abc');
+    expect(info.title).toBe('Night Drive');
+    expect(info.author).toBe('Neon Coast');
+    expect(info.durationMinutes).toBe(4);
+    expect(info.thumbnailUrl).toBe('https://i.scdn.co/image/abc123');
+  });
+
+  it('parses X/Twitter oEmbed blockquote text and author', () => {
+    const tweet = parseTweetEmbed({
+      author_name: 'jack',
+      html: '<blockquote><p>just setting up my twttr <a href="https://x.com/jack/status/20">March 21, 2006</a></p></blockquote>',
+    });
+    expect(tweet.title).toBe('just setting up my twttr');
+    expect(tweet.author).toBe('jack');
   });
 });
 
@@ -41,13 +133,23 @@ describe('ScraperService', () => {
     expect(scraperService).toBeDefined();
   });
 
-  it('should detect YouTube video URLs and return video resource type', async () => {
+  it('uses YouTube oEmbed when no API key is configured', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: {
+        title: 'Async Rust Explained',
+        author_name: 'RustConf',
+        thumbnail_url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+      },
+    });
+
     const result = await scraperService.scrapeUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
     expect(result.resourceType).toBe('video');
+    expect(result.source).toBe('youtube');
     expect(result.siteName).toBe('YouTube');
+    expect(result.title).toBe('Async Rust Explained');
+    expect(result.author).toBe('RustConf');
     expect(result.thumbnailUrl).toContain('dQw4w9WgXcQ');
-    expect(result.source).toBe('fallback');
-    expect(mockedAxios.get).not.toHaveBeenCalled();
+    expect(mockedAxios.get).toHaveBeenCalledTimes(1);
   });
 
   it('uses the YouTube Data API when a key is configured', async () => {
@@ -72,11 +174,87 @@ describe('ScraperService', () => {
     expect(result.source).toBe('youtube');
     expect(result.title).toBe('Async Rust Explained');
     expect(result.thumbnailUrl).toBe('https://i.ytimg.com/high.jpg');
-    expect(result.readingMinutes).toBe(62);
+    expect(result.durationMinutes).toBe(62);
+    expect(result.author).toBe('RustConf');
     expect(mockedAxios.get).toHaveBeenCalledWith(
       'https://www.googleapis.com/youtube/v3/videos',
       expect.objectContaining({ params: expect.objectContaining({ key: 'test-key' }) }),
     );
+  });
+
+  it('enriches Spotify tracks from oEmbed and the embed payload', async () => {
+    mockedAxios.get.mockImplementation(async (url: string) => {
+      if (url.includes('/oembed')) {
+        return {
+          data: {
+            title: 'Night Drive',
+            thumbnail_url: 'https://i.scdn.co/image/fallback',
+            provider_name: 'Spotify',
+          },
+        };
+      }
+      return {
+        data: `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+          props: {
+            pageProps: {
+              state: {
+                data: {
+                  entity: {
+                    type: 'track',
+                    title: 'Night Drive',
+                    artists: [{ name: 'Neon Coast' }],
+                    duration: 200000,
+                    coverArt: { sources: [{ url: 'https://i.scdn.co/image/cover' }] },
+                  },
+                },
+              },
+            },
+          },
+        })}</script>`,
+      };
+    });
+
+    const result = await scraperService.scrapeUrl('https://open.spotify.com/track/abc123');
+    expect(result.source).toBe('spotify');
+    expect(result.resourceType).toBe('music');
+    expect(result.siteName).toBe('Spotify');
+    expect(result.author).toBe('Neon Coast');
+    expect(result.durationMinutes).toBe(3);
+    expect(result.thumbnailUrl).toBe('https://i.scdn.co/image/cover');
+  });
+
+  it('enriches GitHub repositories through the API', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: {
+        full_name: 'acme/arcivo',
+        description: 'A link archive.',
+        language: 'TypeScript',
+        stargazers_count: 42,
+        owner: { login: 'acme' },
+      },
+    });
+
+    const result = await scraperService.scrapeUrl('https://github.com/acme/arcivo');
+    expect(result.source).toBe('github');
+    expect(result.resourceType).toBe('code');
+    expect(result.title).toBe('acme/arcivo');
+    expect(result.author).toBe('acme');
+    expect(result.description).toContain('TypeScript');
+    expect(result.thumbnailUrl).toContain('opengraph.githubassets.com/1/acme/arcivo');
+  });
+
+  it('parses X posts through oEmbed', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: {
+        author_name: 'jack',
+        html: '<blockquote><p>just setting up my twttr <a href="https://x.com/jack/status/20">March 21, 2006</a></p></blockquote>',
+      },
+    });
+    const result = await scraperService.scrapeUrl('https://x.com/jack/status/20');
+    expect(result.source).toBe('twitter');
+    expect(result.resourceType).toBe('thread');
+    expect(result.author).toBe('jack');
+    expect(result.title).toBe('just setting up my twttr');
   });
 
   it('resolves books through Open Library first', async () => {
@@ -91,13 +269,12 @@ describe('ScraperService', () => {
       },
     });
 
-    const result = await scraperService.scrapeUrl(
-      'https://openlibrary.org/books/9780132350884',
-    );
+    const result = await scraperService.scrapeUrl('https://openlibrary.org/books/9780132350884');
     expect(result.source).toBe('openlibrary');
     expect(result.resourceType).toBe('book');
     expect(result.title).toBe('Clean Code: A Handbook');
     expect(result.description).toContain('Robert C. Martin');
+    expect(result.author).toBe('Robert C. Martin');
     expect(result.thumbnailUrl).toBe('https://covers.openlibrary.org/l.jpg');
   });
 
@@ -124,6 +301,7 @@ describe('ScraperService', () => {
     );
     expect(result.source).toBe('googlebooks');
     expect(result.title).toBe('Refactoring');
+    expect(result.author).toBe('Martin Fowler');
     expect(result.thumbnailUrl).toBe('https://books.google.com/thumb.jpg');
   });
 
@@ -133,6 +311,8 @@ describe('ScraperService', () => {
         <meta property="og:title" content="Great Article" />
         <meta property="og:description" content="A useful read." />
         <meta property="og:image" content="https://example.com/og.png" />
+        <meta property="og:site_name" content="Example Journal" />
+        <meta name="author" content="Grace Hopper" />
       </head></html>`,
     });
 
@@ -142,6 +322,8 @@ describe('ScraperService', () => {
     expect(result.description).toBe('A useful read.');
     expect(result.thumbnailUrl).toBe('https://example.com/og.png');
     expect(result.faviconUrl).toContain('example.com');
+    expect(result.siteName).toBe('Example Journal');
+    expect(result.author).toBe('Grace Hopper');
   });
 
   it('should gracefully handle invalid URLs with fallback metadata', async () => {
@@ -149,6 +331,7 @@ describe('ScraperService', () => {
 
     const result = await scraperService.scrapeUrl('https://non-existent-domain-12345.xyz');
     expect(result.resourceType).toBe('general');
+    expect(result.source).toBe('fallback');
     expect(result.title).toBe('non-existent-domain-12345.xyz');
     expect(result.faviconUrl).toContain('non-existent-domain-12345.xyz');
   });
