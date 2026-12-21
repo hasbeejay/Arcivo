@@ -1,3 +1,4 @@
+import { AppIcon, type IconName } from './AppIcon';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -25,6 +26,7 @@ interface SpotlightProps {
   onNavigate: (location: FinderLocation) => void;
   onOpenResource: (id: string) => void;
   onNewSave: () => void;
+  onNotes: () => void;
   onSettings: () => void;
   onToggleTheme: () => void;
 }
@@ -36,6 +38,7 @@ interface SpotlightResult {
   group: Group;
   label: string;
   hint?: string;
+  app?: IconName;
   icon: LucideIcon;
   gradient?: string;
   iconColor?: string;
@@ -52,6 +55,7 @@ export function Spotlight({
   onNavigate,
   onOpenResource,
   onNewSave,
+  onNotes,
   onSettings,
   onToggleTheme,
 }: SpotlightProps) {
@@ -83,6 +87,7 @@ export function Spotlight({
     const actionItems: SpotlightResult[] = [
       {
         id: 'action-all',
+        app: 'finder',
         group: 'Actions',
         label: 'All Saves',
         hint: 'Open every saved resource',
@@ -92,6 +97,7 @@ export function Spotlight({
       },
       {
         id: 'action-liked',
+        app: 'liked',
         group: 'Actions',
         label: 'Liked',
         hint: 'Your favorite saves',
@@ -101,15 +107,17 @@ export function Spotlight({
       },
       {
         id: 'action-notes',
+        app: 'notes',
         group: 'Actions',
         label: 'Notes',
-        hint: 'Thoughts attached to saves',
+        hint: 'Open your notebook',
         icon: StickyNote,
         gradient: 'from-brand-cream-300 to-brand-caramel-600',
-        run: () => close(() => onNavigate({ type: 'smart', id: 'notes' })),
+        run: () => close(onNotes),
       },
       {
         id: 'action-new-save',
+        app: 'new-save',
         group: 'Actions',
         label: 'New Save',
         hint: 'Archive a link',
@@ -120,6 +128,7 @@ export function Spotlight({
       },
       {
         id: 'action-settings',
+        app: 'settings',
         group: 'Actions',
         label: 'Settings',
         hint: 'Account, appearance and sync',
@@ -194,6 +203,7 @@ export function Spotlight({
     onNavigate,
     onNewSave,
     onOpenResource,
+    onNotes,
     onSettings,
     onToggleTheme,
     query,
@@ -312,7 +322,7 @@ export function Spotlight({
                           className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors ${
                             active ? 'bg-app-accent/14' : 'hover:bg-app-hover/5'
                           }`}>
-                          <span
+                          {result.app ? <AppIcon name={result.app} size={28} /> : <span
                             className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] ${
                               result.gradient
                                 ? `bg-gradient-to-tr text-white ${result.gradient}`
@@ -322,7 +332,7 @@ export function Spotlight({
                               className="h-3.5 w-3.5"
                               style={result.iconColor ? { color: result.iconColor } : undefined}
                             />
-                          </span>
+                          </span>}
                           <span className="min-w-0 flex-1">
                             <span className={`block truncate text-[12px] font-semibold ${active ? 'text-app-accent' : 'text-app-text'}`}>
                               {result.label}

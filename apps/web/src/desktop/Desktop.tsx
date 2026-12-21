@@ -854,6 +854,8 @@ export default function Desktop() {
               ) : item.app === 'notes' ? (
                 <NotesWindow
                   revision={notesRevision}
+                  resources={resources}
+                  userId={user?.id ?? ''}
                   compact={compact}
                   onNotesChanged={() => setReloadKey((key) => key + 1)}
                   onOpenResource={setActiveId}
@@ -913,6 +915,7 @@ export default function Desktop() {
         onNavigate={(location) => newFinderWindow(location)}
         onOpenResource={setActiveId}
         onNewSave={() => openSave()}
+        onNotes={openNotes}
         onSettings={() => openSettings()}
         onToggleTheme={toggleTheme}
       />

@@ -1,0 +1,72 @@
+.note-list {
+  background: linear-gradient(160deg, rgb(236 166 65 / 0.09), transparent 55%), rgb(var(--app-bg));
+}
+.note-row {
+  @apply block w-full rounded-xl border border-transparent p-2.5 text-left transition-colors hover:bg-app-hover/5;
+}
+.note-row[aria-current='true'] {
+  @apply border-amber-500/30 bg-amber-400/15;
+  box-shadow: inset 3px 0 0 #e9a441;
+}
+.note-tool {
+  @apply inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-app-muted transition hover:bg-app-hover/10 hover:text-app-text active:scale-95 disabled:opacity-50;
+}
+.note-tool svg {
+  width: 15px;
+  height: 15px;
+}
+.note-option {
+  @apply rounded-lg px-2 py-1.5 text-[11px] font-semibold text-app-muted transition hover:bg-app-hover/10;
+}
+.notebook button:is([aria-expanded='true'], [aria-pressed='true']):is(.note-tool, .note-option) {
+  @apply bg-amber-400/20 text-amber-800 dark:text-amber-200;
+}
+.notebook button:focus-visible {
+  @apply outline outline-2 outline-app-accent;
+}
+.note-strip {
+  @apply flex flex-wrap items-center gap-1 border-b border-app-border/10 bg-app-hover/5 p-2;
+}
+.note-paper {
+  background: repeating-linear-gradient(transparent 0 27px, rgb(var(--app-border) / 0.055) 27px 28px) 0
+    16px local;
+  caret-color: rgb(var(--app-accent));
+}
+.note-preview {
+  overflow-wrap: anywhere;
+}
+.note-preview :is(h1, h2, h3, h4, h5, h6) {
+  @apply mb-2 mt-4 font-bold tracking-tight;
+}
+.note-preview h1 {
+  @apply text-2xl;
+}
+.note-preview h2 {
+  @apply text-xl;
+}
+.note-preview h3 {
+  @apply text-lg;
+}
+.note-preview :is(p, ul, ol, pre, blockquote) {
+  @apply mb-3;
+}
+.note-preview ul {
+  list-style: disc;
+  padding-left: 1.4rem;
+}
+.note-preview ol {
+  list-style: decimal;
+  padding-left: 1.4rem;
+}
+.note-preview blockquote {
+  @apply border-l-[3px] border-amber-400 pl-3 italic text-app-muted;
+}
+.note-preview a {
+  @apply underline decoration-app-accent underline-offset-4;
+}
+.note-preview code {
+  @apply rounded bg-app-hover/5 px-1 py-0.5 text-xs;
+}
+.note-preview pre {
+  @apply overflow-auto rounded-lg bg-app-hover/5 p-3;
+}

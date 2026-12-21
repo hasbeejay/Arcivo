@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Clock,
-  Folder as FolderIcon,
-  Layers,
-  Star,
-  StickyNote,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { Folder as FolderIcon } from 'lucide-react';
+import { AppIcon, type IconName } from './AppIcon';
 import type { WorkspaceFolder } from '../data/workspace';
 import type { FinderLocation } from './types';
 
@@ -26,8 +20,7 @@ interface DesktopItem {
   id: string;
   label: string;
   count: number;
-  icon: LucideIcon;
-  gradient?: string;
+  icon?: IconName;
   folderColor?: string;
   open: () => void;
 }
@@ -100,39 +93,34 @@ export function DesktopIcons({
         id: 'smart-all',
         label: 'All Saves',
         count: counts.all,
-        icon: Layers,
-        gradient: 'from-brand-teal-700 via-brand-ink-600 to-brand-ink-800',
+        icon: 'finder',
         open: () => onOpenFinder({ type: 'smart', id: 'all' }),
       },
       {
         id: 'smart-liked',
         label: 'Liked',
         count: counts.liked,
-        icon: Star,
-        gradient: 'from-brand-coral-400 via-brand-berry-500 to-brand-berry-700',
+        icon: 'liked',
         open: () => onOpenFinder({ type: 'smart', id: 'liked' }),
       },
       {
         id: 'smart-recent',
         label: 'Recent',
         count: counts.recent,
-        icon: Clock,
-        gradient: 'from-brand-sage-400 via-brand-sage-600 to-brand-teal-700',
+        icon: 'recent',
         open: () => onOpenFinder({ type: 'smart', id: 'recent' }),
       },
       {
         id: 'smart-notes',
         label: 'Notes',
-        count: counts.notes,
-        icon: StickyNote,
-        gradient: 'from-brand-cream-300 via-brand-caramel-400 to-brand-caramel-600',
+        count: 0, // The Finder count only covers links with annotations.
+        icon: 'notes',
         open: onOpenNotes,
       },
       ...folders.map<DesktopItem>((folder) => ({
         id: `folder-${folder.id}`,
         label: folder.name,
         count: folderCounts[folder.id] ?? 0,
-        icon: FolderIcon,
         folderColor: folder.color,
         open: () => onOpenFinder({ type: 'folder', id: folder.id }),
       })),
@@ -326,7 +314,6 @@ export function DesktopIcons({
       }}
       className="absolute inset-x-3 bottom-[104px] top-[42px] z-[5] hidden md:block">
       {visibleItems.map((item, index) => {
-        const Icon = item.icon;
         const active = selected === item.id;
         const position = positionFor(item, index);
         const folderMatch = item.id.startsWith('folder-')
@@ -395,10 +382,7 @@ export function DesktopIcons({
                   />
                 </span>
               ) : (
-                <span
-                  className={`flex h-[46px] w-[46px] items-center justify-center rounded-[12px] bg-gradient-to-tr text-white shadow-md transition-transform duration-200 group-hover:-translate-y-0.5 ${item.gradient}`}>
-                  <Icon className="h-6 w-6" strokeWidth={1.9} />
-                </span>
+                <AppIcon name={item.icon ?? 'finder'} size={46} className="drop-shadow-md motion-safe:transition-transform group-hover:-translate-y-0.5" />
               )}
               {item.count > 0 && (
                 <span className="absolute -right-1.5 -top-1.5 rounded-full border border-app-panel/60 bg-app-panel/90 px-1 py-px text-[8px] font-bold tabular-nums text-app-text shadow-sm">

@@ -1,8 +1,10 @@
-import { useLayoutEffect, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 // Pack scaled icons edge to edge around the dock center. All coordinates are
 // relative to the untransformed slots, never measured from moving buttons.
 export function useDockMotion(ref: RefObject<HTMLDivElement>, layout: string, compact: boolean) {
+  const lastPositions = useRef(new WeakMap<HTMLElement, number>());
+  const lastPointer = useRef<number | null>(null);
   useLayoutEffect(() => {
     const dock = ref.current;
     if (!dock) return;
@@ -15,7 +17,7 @@ export function useDockMotion(ref: RefObject<HTMLDivElement>, layout: string, co
     let positions: number[] = [];
     let size = 0;
     let strength = 0;
-    let pointer: number | null = null;
+    let pointer = lastPointer.current;
     let frame = 0;
     let last = 0;
 
@@ -27,7 +29,7 @@ export function useDockMotion(ref: RefObject<HTMLDivElement>, layout: string, co
       let moving = false;
       scales = scales.map((scale, i) => {
         const d = pointer === null ? 1 : Math.min(1, Math.abs(pointer - positions[i]) / (size * 2.55));
-        const target = 1 + strength * (1 + Math.cos(Math.PI * d)) / 2;
+        const target = 1 + (strength * (1 + Math.cos(Math.PI * d))) / 2;
         if (Math.abs(target - scale) < 0.0005) return target;
         moving = true;
         return scale + blend * (target - scale);
@@ -39,6 +41,7 @@ export function useDockMotion(ref: RefObject<HTMLDivElement>, layout: string, co
         const growth = (scales[i] - 1) * size;
         const shift = offset + growth / 2;
         positions[i] = centers[i] + shift;
+        lastPositions.current.set(item, positions[i]);
         item.style.transform = `translate3d(${shift}px,0,0)`;
         item.style.setProperty('--zoom', String(scales[i]));
         if (divider && item.nextElementSibling === divider) {
@@ -53,35 +56,64 @@ export function useDockMotion(ref: RefObject<HTMLDivElement>, layout: string, co
 
     function reset() {
       cancelAnimationFrame(frame);
-      pointer = null;
+      pointer = lastPointer.current;
       last = 0;
       const box = dock!.getBoundingClientRect();
       size = items[0]?.offsetWidth || 1;
-      centers = items.map(item => box.left + item.offsetLeft + size / 2);
+      centers = items.map((item) => box.left + item.offsetLeft + size / 2);
       positions = [...centers];
-      scales = items.map(() => 1);
-      const crowded = items.length * size + (items.length - 1) * (compact ? 4 : 8) +
-        (compact ? 16 : 24) + (divider ? (compact ? 5 : 9) : 0) > box.width + 1;
+      scales = items.map((item) => Number(item.style.getPropertyValue('--zoom')) || 1);
+      const crowded =
+        items.length * size +
+          (items.length - 1) * (compact ? 4 : 8) +
+          (compact ? 16 : 24) +
+          (divider ? (compact ? 5 : 9) : 0) >
+        box.width + 1;
       dock!.style.overflow = crowded ? 'auto hidden' : 'visible';
       if (crowded) {
-        const newest = items.find(item => item.dataset.windowSlot && !item.querySelector('button:disabled') &&
-          item.offsetLeft + size > dock!.clientWidth + dock!.scrollLeft);
+        const newest = items.find(
+          (item) =>
+            item.dataset.windowSlot &&
+            !item.querySelector('button:disabled') &&
+            item.offsetLeft + size > dock!.clientWidth + dock!.scrollLeft,
+        );
         if (newest) dock!.scrollLeft = newest.offsetLeft;
       }
-      strength = compact || reduced.matches || crowded
-        ? 0 : Math.max(0, Math.min(0.65, (window.innerWidth - box.width - 32) / (3 * size)));
+      strength =
+        compact || reduced.matches || crowded
+          ? 0
+          : Math.max(0, Math.min(0.65, (window.innerWidth - box.width - 32) / (3 * size)));
+      if (!strength) {
+        pointer = lastPointer.current = null;
+        scales.fill(1);
+      }
       paint(0);
     }
     function move(event: PointerEvent) {
       if (!strength || event.pointerType === 'touch') return;
-      pointer = event.clientX;
+      pointer = lastPointer.current = event.clientX;
       if (!frame) frame = requestAnimationFrame(paint);
     }
     function leave() {
-      pointer = null;
+      pointer = lastPointer.current = null;
       if (!frame) frame = requestAnimationFrame(paint);
     }
+    const previous = items.map((item) => lastPositions.current.get(item));
     reset();
+    const animations: Animation[] = [];
+    if (!reduced.matches && dock.style.overflow === 'visible') {
+      items.forEach((item, i) => {
+        const before = previous[i];
+        if (before === undefined || !item.animate || before === positions[i]) return;
+        // The independent translate property leaves magnification uninterrupted.
+        animations.push(
+          item.animate([{ translate: `${before - positions[i]}px` }, { translate: '0px' }], {
+            duration: 215,
+            easing: 'cubic-bezier(.2,.75,.25,1)',
+          }),
+        );
+      });
+    }
     dock.addEventListener('pointermove', move);
     dock.addEventListener('pointerleave', leave);
     dock.addEventListener('pointercancel', leave);
@@ -90,6 +122,7 @@ export function useDockMotion(ref: RefObject<HTMLDivElement>, layout: string, co
     reduced.addEventListener('change', reset);
     return () => {
       cancelAnimationFrame(frame);
+      animations.forEach((animation) => animation.cancel());
       dock.removeEventListener('pointermove', move);
       dock.removeEventListener('pointerleave', leave);
       dock.removeEventListener('pointercancel', leave);

@@ -20,17 +20,35 @@ export function genieFrame(w: number, h: number, x: number, y: number, size: num
   const bottom = h + (y + size * 0.36 - h) * foot;
   const ratio = topScale / bottomScale;
   const matrix = [
-    topScale, 0, 0, 0,
-    (bottomLeft * ratio - left) / h, (bottom * ratio - top) / h, 0, (ratio - 1) / h,
-    0, 0, 1, 0,
-    left, top, 0, 1,
+    topScale,
+    0,
+    0,
+    0,
+    (bottomLeft * ratio - left) / h,
+    (bottom * ratio - top) / h,
+    0,
+    (ratio - 1) / h,
+    0,
+    0,
+    1,
+    0,
+    left,
+    top,
+    0,
+    1,
   ];
   const bend = w * (foot - head) * 0.44;
   const clip = `path("M0 0 H${w} C${w} ${h * 0.18} ${w - bend} ${h * 0.24} ${w} ${h} H0 C${bend} ${h * 0.24} 0 ${h * 0.18} 0 0 Z")`;
   return { matrix, clip, opacity: 1 - ease((t - 0.84) / 0.16) };
 }
 
-export function useGenie(ref: RefObject<HTMLElement>, id: string, minimized: boolean, hidden: boolean, reduced: boolean) {
+export function useGenie(
+  ref: RefObject<HTMLElement>,
+  id: string,
+  minimized: boolean,
+  hidden: boolean,
+  reduced: boolean,
+) {
   const progress = useRef(minimized ? 1 : 0);
   useLayoutEffect(() => {
     const node = ref.current;
@@ -61,7 +79,7 @@ export function useGenie(ref: RefObject<HTMLElement>, id: string, minimized: boo
     const direction = minimized ? 1 : -1;
     function draw(now: number) {
       const slot = document.querySelector<HTMLElement>(`[data-window-slot="${id}"] button`);
-      const t = from + direction * (now - start) / GENIE_MS;
+      const t = from + (direction * Math.max(0, now - start)) / GENIE_MS;
       if (!slot || (direction > 0 ? t >= 1 : t <= 0)) {
         finish();
         return;
@@ -69,8 +87,12 @@ export function useGenie(ref: RefObject<HTMLElement>, id: string, minimized: boo
       const target = slot.getBoundingClientRect();
       const el = node!;
       const { matrix, clip, opacity } = genieFrame(
-        el.offsetWidth, el.offsetHeight, target.left + target.width / 2 - el.offsetLeft,
-        target.top + target.height / 2 - el.offsetTop, target.width, t,
+        el.offsetWidth,
+        el.offsetHeight,
+        target.left + target.width / 2 - el.offsetLeft,
+        target.top + target.height / 2 - el.offsetTop,
+        target.width,
+        t,
       );
       progress.current = t;
       el.style.transform = `matrix3d(${matrix.join(',')})`;

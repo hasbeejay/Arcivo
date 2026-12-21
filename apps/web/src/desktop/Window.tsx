@@ -1,12 +1,10 @@
+import { AppIcon } from './AppIcon';
 import { useGenie } from './genie';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
-  Folder,
   Maximize2,
   Minus,
-  Settings as SettingsIcon,
-  StickyNote,
   X,
 } from 'lucide-react';
 import { MENUBAR_HEIGHT, type DesktopWindowState, type WindowBounds } from './types';
@@ -51,7 +49,6 @@ export function Window({
   const frameRef = useRef(0);
   const prefersReducedMotion = useReducedMotion();
   useGenie(sectionRef, id, minimized, compact && !active && !minimized, !!prefersReducedMotion);
-  const AppIcon = app === 'finder' ? Folder : app === 'notes' ? StickyNote : SettingsIcon;
 
   useEffect(() => {
     return () => stopRef.current?.();
@@ -240,7 +237,7 @@ export function Window({
         </div>
 
         <span className="pointer-events-none absolute left-1/2 flex max-w-[62%] -translate-x-1/2 items-center gap-1.5">
-          <AppIcon className="h-3 w-3 shrink-0 text-app-subtle" />
+          <AppIcon name={app} size={16} />
           <span className="truncate text-[11.5px] font-semibold text-app-muted">{title}</span>
         </span>
 
