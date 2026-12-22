@@ -162,7 +162,7 @@ Migration `apps/api/prisma/migrations/20261219090000_search_tags_collections/mig
 | SoundCloud / Vimeo / TikTok | oEmbed endpoints | Matching links | ✅ Live (best-effort) |
 | Instagram | Embed page metadata (best-effort) + deterministic fallback | `instagram.com/reel|p|tv/...` | ⚠️ Best-effort — login walls often return fallback metadata; extension DOM hints improve accuracy |
 | Open Library Books API | `https://openlibrary.org/api/books?bibkeys=ISBN:{isbn}&format=json&jscmd=data` | ISBN in URL path/query on `openlibrary.org`, `books.google`, `goodreads` | ✅ Live (tried first) |
-| Google Books API | `https://www.googleapis.com/books/v1/volumes` | Same ISBN URLs when Open Library misses; `books.google` volume `id` URLs | ✅ Live (optional `GOOGLE_BOOKS_API_KEY`) |
+| Google Books API | `https://www.googleapis.com/books/v1/volumes` | Same ISBN URLs when Open Library misses; `books.google` volume `id` URLs | Set `GOOGLE_BOOKS_API_KEY` for identified requests |
 | Deterministic fallback | URL hostname + path parsing | Any URL whose providers fail/time out | ✅ Always succeeds (`source: "fallback"`) |
 | Google Gemini AI | — | — | ❌ Not implemented (see Backlog) |
 | Readability snapshots | — | — | ❌ Not implemented (see Backlog) |
@@ -170,6 +170,12 @@ Migration `apps/api/prisma/migrations/20261219090000_search_tags_collections/mig
 Scraped `title`, `description`, `thumbnailUrl`, `faviconUrl`, `siteName`, `author`, `durationMinutes`, `readingMinutes`, and `resourceType` are stored on `Resource` and returned by the API. Metadata enrichment runs on create (and on `/preview` / `/refresh-metadata`) and is best-effort: scrape failures never block saving. When the scraper falls back and the caller supplied `pageMetadata` hints (e.g. from the extension's active tab DOM), the hints enrich the stored record.
 
 ---
+
+### Archive previews
+
+Grid, list and details use the same thumbnail. Visible saves with missing or broken images request an image-only refresh. Arcivo looks for publisher artwork, JSON-LD images, video posters, editorial images, direct image URLs and Open Library covers. A site that supplies no usable artwork shows source information. Remote image URLs can expire.
+
+The Chrome popup also offers **Use visible tab screenshot as preview** for the current HTTP(S) tab. This captures the visible area only when clicked. Inspect or remove the image before saving. The popup sends the compressed JPEG (up to 65,536 data URL characters) to your archive only when you save. The screenshot stays in the database across metadata refreshes. Reload the unpacked extension and any already-open source tabs after rebuilding.
 
 ## REST API Directory (`/api/v1`)
 
@@ -190,9 +196,10 @@ Token claims include `type` (`access` | `refresh` | `extension`); refresh tokens
 ### Resources (`/resources`)
 - `GET /` — list/search/filter with query params above; returns resources with folder, tags, latest note, reading time, `durationMinutes`, `thumbnailUrl`, `faviconUrl`, `siteName`, `author`, `hasSnapshot`, `aiSummary`.
 - `POST /preview` — `{ url, pageMetadata? }` → fetch metadata without saving (`title`, `description`, `resourceType`, `kind`, `thumbnailUrl`, `faviconUrl`, `siteName`, `author`, `durationMinutes`, `readingMinutes`, `source`). Used by the web Save modal and extension popup.
-- `POST /` — `{ url, title?, description?, resourceType?, folderId?, tags?, note?, pageMetadata? }` → creates resource, upserts tags, optional note, enriches metadata. `pageMetadata` accepts `{ title?, description?, thumbnailUrl?, faviconUrl?, siteName?, author? }`. Invalid URL or unknown nested field `400`; unknown folder `404`.
+- `POST /` — `{ url, title?, description?, resourceType?, folderId?, tags?, note?, tabPreview?, pageMetadata? }` → creates resource, upserts tags, optional note, enriches metadata. `pageMetadata` accepts `{ title?, description?, thumbnailUrl?, faviconUrl?, siteName?, author? }`. Invalid URL or unknown nested field `400`; unknown folder `404`.
 - `GET /:id` — resource detail (`404` if not owned).
 - `PATCH /:id` — update title, description, resourceType, folderId (or `null` to unfile), tags, note, isFavorite.
+- `POST /:id/refresh-preview` — repair thumbnail only for an owned link. Leaves titles, notes, descriptions and captured previews intact.
 - `POST /:id/refresh-metadata` — re-fetch metadata for an owned resource and update stored fields (ownership checked, `404` otherwise; no-op under `NODE_ENV=test`).
 - `DELETE /:id` — permanently delete (`{ deleted: true }`).
 
@@ -368,7 +375,7 @@ Default values work locally. Optional keys:
 GOOGLE_CLIENT_ID=""         # enables POST /auth/google
 VITE… (web) VITE_GOOGLE_CLIENT_ID=""  # must match GOOGLE_CLIENT_ID
 YOUTUBE_API_KEY=""          # enables YouTube Data API v3 metadata
-GOOGLE_BOOKS_API_KEY=""     # optional Google Books key (works without for public queries)
+GOOGLE_BOOKS_API_KEY=""     # identifies public Google Books API requests
 GEMINI_API_KEY=""           # reserved; AI summaries not implemented
 ```
 Leave `NODE_ENV=test` unset for dev; under test runs metadata scraping is skipped so tests are offline/deterministic.
@@ -423,8 +430,8 @@ npm run build --workspace=apps/extension
 ```
 
 Current verified status:
-- **Unit:** 18/18 passing (`src/app.controller.spec.ts`, `src/modules/scraper/scraper.service.spec.ts`) — ISBN/duration/URL helpers, OG/JSON-LD/Spotify/X parsers, YouTube oEmbed + keyed Data API, Spotify, GitHub, X, book adapters, fallback.
-- **E2E:** 54/54 passing (`test/app.e2e-spec.ts`, `auth.e2e-spec.ts`, `resources.e2e-spec.ts`, `notes-profile.e2e-spec.ts`, `search-crud.e2e-spec.ts`), including ranked search, tag/folder/type/favorite/limit filters, search endpoint notes, tags/collections/favorites CRUD, universal metadata preview, page metadata hints, Music preview/filter/search, resource metadata refresh ownership, and DTO validation.
+- **Unit:** 19/19 passing (`src/app.controller.spec.ts`, `src/modules/scraper/scraper.service.spec.ts`) — ISBN/duration/URL helpers, OG/JSON-LD/Spotify/X parsers, YouTube oEmbed + keyed Data API, Spotify, GitHub, X, book adapters, fallback.
+- **E2E:** 55/55 passing (`test/app.e2e-spec.ts`, `auth.e2e-spec.ts`, `resources.e2e-spec.ts`, `notes-profile.e2e-spec.ts`, `search-crud.e2e-spec.ts`), including ranked search, tag/folder/type/favorite/limit filters, search endpoint notes, tags/collections/favorites CRUD, universal metadata preview, page metadata hints, Music preview/filter/search, resource metadata refresh ownership, and DTO validation.
 - **Live metadata check:** demo login and `POST /resources/preview` verified against live YouTube, Spotify, GitHub, X, Open Library, generic page and Instagram fallback URLs.
 - **UI:** headless Chrome verification of server search, filters, tags CRUD, collections CRUD, drag-add/remove, context-menu rename/delete, Settings → Tags, and zero console errors (run for the search/CRUD milestone); Save modal live preview and Music/rich metadata rendering were built and type-checked.
 
@@ -448,3 +455,25 @@ Current verified status:
 
 ## License
 MIT — see [LICENSE](LICENSE).
+
+
+## Finder tools and FRIDAY
+
+- Finder → **Smart collection** creates a rule set. Every selected rule must match. Start in a folder to preselect it. Change a smart collection with **Edit rules**. Ordinary collections still support drag and drop.
+- Finder → **Knowledge graph** explores one node at a time. Choose a connected node or search the whole graph. Notes link through their attached save and through existing tags written as #hashtags.
+- Open **FRIDAY** from the dock or Spotlight. General chat shares only your messages with Gemini. Choosing a note, save, folder or collection starts a separate summary and chat. Switch sources to revisit conversations in memory until you close the window. **New chat** resets general chat.
+- Click the sparkle beside a note or save, or use **Open with FRIDAY** in a folder, collection or save's details. Selecting a desktop folder also reveals this action. A folder summary can be narrowed to the saves that are also members of a collection. Chat history resets on scope change or close.
+- Duplicate detection ignores campaign parameters, trailing slashes and ordinary page anchors. It keeps meaningful query parameters and hash routes. Concurrent duplicate creates return HTTP 409. Existing copies remain intact.
+
+### Local setup
+
+Apply the checked-in migrations and regenerate Prisma before starting an updated API. From the project root run
+
+```sh
+node_modules/.bin/prisma migrate deploy --schema apps/api/prisma/schema.prisma
+npm run prisma:generate --workspace=apps/api
+```
+
+Set `GEMINI_API_KEY` in the API process environment or its working directory's ignored `.env`. When running `node apps/api/dist/main.js` from the project root, the root `.env` takes precedence over `apps/api/.env`. Set `GEMINI_MODEL` to override the default `gemini-3.6-flash`. Restart the API after configuration. Never put this key in a web or extension build.
+
+When a source is selected, FRIDAY sends its text, saved metadata and linked notes to Google Gemini, followed by the last ten chat messages (up to 16,000 characters) on subsequent requests. Single saves may include stored snapshot text. FRIDAY does not fetch the original page. Input beyond 100,000 source characters is truncated with a notice. Responses are displayed in memory and never saved as notes. The server limits requests to 20 per account per minute per process.

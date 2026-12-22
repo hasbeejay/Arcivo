@@ -1,4 +1,5 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { noteTitle } from '../notes/note-title.js';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, ResourceType } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
@@ -16,6 +17,17 @@ import { PageMetadataDto } from './dto/page-metadata.dto.js';
 import { PreviewResourceDto } from './dto/preview-resource.dto.js';
 import { QueryResourcesDto } from './dto/query-resources.dto.js';
 import { UpdateResourceDto } from './dto/update-resource.dto.js';
+
+// Preserve meaningful query values and hash-based application routes.
+export function archiveKey(raw: string) {
+  const url = new URL(raw);
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^(utm_.*|fbclid|gclid|msclkid)$/i.test(key)) url.searchParams.delete(key);
+  }
+  url.searchParams.sort();
+  if (!/^#(\/|!)/.test(url.hash)) url.hash = '';
+  return url.origin + url.pathname.replace(/\/+$/, '') + url.search + url.hash;
+}
 
 const resourceInclude = {
   folder: true,
@@ -121,7 +133,8 @@ export class ResourcesService {
     const resources = await this.prisma.resource.findMany({
       where,
       include: resourceInclude,
-      orderBy,
+      orderBy: [orderBy, { id: 'asc' }],
+      skip: query.offset ?? 0,
       take,
     });
 
@@ -256,12 +269,22 @@ export class ResourcesService {
     return this.toResponse(resource);
   }
 
-  async preview(dto: PreviewResourceDto) {
+  private async duplicate(db: Prisma.TransactionClient, userId: string, url: string) {
+    const key = archiveKey(url);
+    const rows = await db.resource.findMany({
+      where: { userId }, select: { id: true, url: true, title: true, folder: { select: { name: true } } },
+    });
+    const match = rows.find(row => archiveKey(row.url) === key);
+    return match ? { id: match.id, title: match.title, folder: match.folder?.name ?? 'Unfiled' } : null;
+  }
+
+  async preview(dto: PreviewResourceDto, userId: string) {
     const url = dto.url.trim();
     const meta = await this.resolveMetadata(url, dto.pageMetadata, { allowNetwork: true });
     const resourceType = SCRAPED_TYPE[meta.resourceType] ?? ResourceType.GENERAL;
     return {
       url,
+      duplicate: await this.duplicate(this.prisma, userId, url),
       title: cleanText(meta.title, 300),
       description: cleanText(meta.description, 1200),
       resourceType,
@@ -345,7 +368,7 @@ export class ResourcesService {
   ): Promise<ScrapedMetadata> {
     const hints = this.normalizeHints(rawHints);
     const networkAllowed = options.allowNetwork && process.env.NODE_ENV !== 'test';
-    const completeHints = Boolean(hints?.title && (hints.description || hints.thumbnailUrl));
+    const completeHints = Boolean(hints?.title && hints.thumbnailUrl);
 
     if (!networkAllowed || (completeHints && !isKnownRichProvider(url))) {
       return hints ? this.metadataFromHints(url, hints) : buildFallbackMetadata(url);
@@ -360,6 +383,23 @@ export class ResourcesService {
       );
       return hints ? this.metadataFromHints(url, hints) : buildFallbackMetadata(url);
     }
+  }
+
+  // Repair old or expired artwork without overwriting edited titles, descriptions or notes.
+  async refreshPreview(userId: string, id: string) {
+    const resource = await this.prisma.resource.findFirst({
+      where: { id, userId }, select: { url: true, thumbnailUrl: true },
+    });
+    if (!resource) throw new NotFoundException('Resource not found.');
+    if (resource.thumbnailUrl?.startsWith('data:image/')) return { thumbnailUrl: resource.thumbnailUrl };
+    const meta = await this.resolveMetadata(resource.url, undefined, { allowNetwork: true });
+    const thumbnailUrl = meta.thumbnailUrl ?? null;
+    if (thumbnailUrl && thumbnailUrl !== resource.thumbnailUrl) {
+      await this.prisma.resource.updateMany({
+        where: { id, userId, thumbnailUrl: resource.thumbnailUrl }, data: { thumbnailUrl },
+      });
+    }
+    return { thumbnailUrl };
   }
 
   async refreshMetadata(userId: string, id: string) {
@@ -394,7 +434,8 @@ export class ResourcesService {
       data: {
         title: cleanText(meta.title || existing.title, 300),
         description: cleanText(meta.description, 1200) || existing.description,
-        thumbnailUrl: meta.thumbnailUrl ?? existing.thumbnailUrl,
+        thumbnailUrl: existing.thumbnailUrl?.startsWith('data:image/')
+          ? existing.thumbnailUrl : meta.thumbnailUrl ?? existing.thumbnailUrl,
         faviconUrl: meta.faviconUrl ?? existing.faviconUrl,
         siteName: meta.siteName ?? existing.siteName,
         author: meta.author ?? existing.author,
@@ -416,7 +457,7 @@ export class ResourcesService {
     let title = dto.title?.trim() || meta.title;
     let description = dto.description?.trim() || meta.description;
     let resourceType = dto.resourceType ?? SCRAPED_TYPE[meta.resourceType] ?? deriveResourceType(url);
-    const thumbnailUrl = meta.thumbnailUrl ?? null;
+    const thumbnailUrl = dto.tabPreview ?? meta.thumbnailUrl ?? null;
     const faviconUrl = meta.faviconUrl ?? null;
     const siteName = meta.siteName ?? null;
     const author = meta.author ?? null;
@@ -424,6 +465,13 @@ export class ResourcesService {
     const note = dto.note?.trim();
 
     const created = await this.prisma.$transaction(async (tx) => {
+      // Serialize competing extension and web saves of the same URL for this account.
+      const lock = userId + ':' + archiveKey(url);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
+      const existing = await this.duplicate(tx, userId, url);
+      if (existing) throw new ConflictException({
+        message: 'Already archived in ' + existing.folder + ' as “' + existing.title + '”.', existing,
+      });
       const resource = await tx.resource.create({
         data: {
           userId,
@@ -448,7 +496,7 @@ export class ResourcesService {
           data: {
             userId,
             resourceId: resource.id,
-            title: 'Quick note',
+            title: noteTitle(note),
             contentMarkdown: note,
           },
         });
@@ -507,7 +555,7 @@ export class ResourcesService {
               data: {
                 userId,
                 resourceId: id,
-                title: 'Quick note',
+                title: noteTitle(body),
                 contentMarkdown: body,
               },
             });

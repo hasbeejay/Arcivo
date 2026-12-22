@@ -81,7 +81,7 @@ function extractJsonLd(): Record<string, string> {
         if (title && !out.title) out.title = title;
         const description = firstText(record.description);
         if (description && !out.description) out.description = description;
-        const image = firstImage(record.image);
+        const image = firstImage(record.image ?? record.thumbnailUrl);
         if (image && !out.thumbnailUrl) out.thumbnailUrl = image;
         const author = firstText(record.author) || firstText(record.creator);
         if (author && !out.author) out.author = author;
@@ -117,6 +117,12 @@ function extractPageMetadata() {
   const image =
     metaContent('og:image:secure_url', 'og:image:url', 'og:image', 'twitter:image', 'twitter:image:src') ||
     jsonLd.thumbnailUrl ||
+    document.querySelector<HTMLVideoElement>('video[poster]')?.poster ||
+    document.querySelector<HTMLLinkElement>('link[rel="image_src"]')?.href ||
+    Array.from(document.querySelectorAll<HTMLImageElement>('article img, main img, figure img, img[itemprop="image"]'))
+      .filter(img => img.naturalWidth >= 240 && img.naturalHeight >= 120 &&
+        !img.closest('nav,aside,footer,[hidden]') && !/avatar|logo|pixel|placeholder/i.test(img.currentSrc))
+      .find(img => img.getBoundingClientRect().width >= 160)?.currentSrc ||
     '';
   const faviconHref =
     (document.querySelector('link[rel="icon"]') as HTMLLinkElement | null)?.href ||

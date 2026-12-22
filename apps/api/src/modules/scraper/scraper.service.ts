@@ -98,6 +98,15 @@ export class ScraperService {
     let result: ScrapedMetadata;
     try {
       result = await this.scrapeUncached(normalized);
+      if (!result.thumbnailUrl && result.resourceType === 'book') {
+        const isbn = extractIsbn(normalized);
+        const edition = new URL(normalized).pathname.match(/\/books\/(OL\d+M)\b/i)?.[1];
+        const lookup = isbn ? 'isbn/' + isbn : edition ? 'olid/' + edition : null;
+        if (lookup) result.thumbnailUrl = 'https://covers.openlibrary.org/b/' + lookup + '-L.jpg?default=false';
+      }
+      if (result.thumbnailUrl?.startsWith('http://books.google.')) {
+        result.thumbnailUrl = result.thumbnailUrl.replace('http:', 'https:');
+      }
     } catch (error) {
       this.logger.warn(
         `Metadata scrape failed for ${normalized}: ${error instanceof Error ? error.message : 'unknown error'}`,
@@ -135,6 +144,9 @@ export class ScraperService {
       if (google) return google;
     }
 
+    if (/\.(?:jpe?g|webp|avif|gif|png)$/i.test(new URL(url).pathname)) {
+      return buildFallbackMetadata(url, { thumbnailUrl: url, source: 'page' });
+    }
     return this.handleUniversal(url);
   }
 
@@ -180,6 +192,9 @@ export class ScraperService {
       });
       if (typeof response.data !== 'string' || !response.data.trim()) return null;
       const finalUrl = finalResponseUrl(response, url);
+      if (/^image\/(jpeg|webp|avif|gif|png)\b/i.test(String(response.headers?.['content-type'] ?? ''))) {
+        return { ...fallback, thumbnailUrl: finalUrl, source: 'page' };
+      }
       const parsed = parseHtmlMetadata(response.data, finalUrl);
       const inferred = inferResourceTypeFromUrl(finalUrl);
       const resourceType: ScrapedResourceType = lockType

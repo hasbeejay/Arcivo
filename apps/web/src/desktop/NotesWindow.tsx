@@ -1,3 +1,5 @@
+import { ItemMenuButton } from './ItemMenu';
+import { FridayButton } from './Friday';
 import { useEffect, useRef, useState } from 'react';
 import {
   Bold,
@@ -23,15 +25,14 @@ import {
 import { timeAgo, type WorkspaceResource } from '../data/workspace';
 import { AppIcon } from './AppIcon';
 import { NotePreview } from './NotePreview';
-import { useNotebook } from './useNotebook';
+import type { useNotebook } from './useNotebook';
 import './notes.css';
 
 interface NotesWindowProps {
-  revision: number;
+  notebook: ReturnType<typeof useNotebook>;
   resources: WorkspaceResource[];
   userId: string;
   compact: boolean;
-  onNotesChanged: () => void;
   onOpenResource: (id: string) => void;
 }
 
@@ -67,17 +68,13 @@ function readPins(key: string): string[] {
 }
 
 export function NotesWindow({
-  revision,
+  notebook,
   resources,
   userId,
   compact,
-  onNotesChanged,
   onOpenResource,
 }: NotesWindowProps) {
-  const { notes, selected, loading, busy, status, error, edit, flush, navigate, load } = useNotebook(
-    revision,
-    onNotesChanged,
-  );
+  const { notes, selected, loading, busy, status, error, edit, flush, navigate, load } = notebook;
   const pinKey = 'arcivo.notes.pinned.' + userId;
   const [pins, setPins] = useState(() => readPins(pinKey));
   const [filter, setFilter] = useState('All');
@@ -244,11 +241,11 @@ export function NotesWindow({
           </div>
           <div className="min-h-0 flex-1 space-y-1 overflow-auto">
             {visible.map((note) => (
+              <div key={note.id} data-arcivo-note={note.id} className="relative">
               <button
-                key={note.id}
                 disabled={busy}
                 aria-current={selected?.id === note.id}
-                className="note-row"
+                className="note-row !pr-10"
                 onClick={async () => {
                   if (await navigate('select', note.id)) {
                     if (narrow) setSidebar(false);
@@ -276,6 +273,10 @@ export function NotesWindow({
                   )}
                 </span>
               </button>
+              <div className="absolute right-1.5 top-1.5">
+                <ItemMenuButton title={note.title || 'Untitled note'} />
+              </div>
+              </div>
             ))}
             {!loading && !visible.length && (
               <p className="p-2 text-xs text-app-muted">
@@ -473,6 +474,20 @@ export function NotesWindow({
                     year: 'numeric',
                   })}
                 </time>
+                <FridayButton small target={{ type: 'note', id: selected.id, title: selected.title }}/>
+                {selected.contentMarkdown.trim() && (
+                  <button
+                    type="button"
+                    className="note-option shrink-0"
+                    disabled={busy}
+                    title="Replace the title with the first line of this note"
+                    onClick={() => {
+                      edit({ title: '' });
+                      void flush();
+                    }}>
+                    Auto title
+                  </button>
+                )}
                 {selected.resource && (
                   <button
                     className="flex min-w-0 items-center gap-1 rounded-md bg-app-accent/10 px-2 py-1 font-medium text-app-text"

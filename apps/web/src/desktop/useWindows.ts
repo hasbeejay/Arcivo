@@ -1,3 +1,4 @@
+import { appNames } from './types';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspaceCollection, WorkspaceFolder } from '../data/workspace';
 import {
@@ -58,7 +59,7 @@ function defaultBounds(app: DesktopApp): WindowBounds {
     };
   }
 
-  if (app === 'notes') {
+  if (app === 'notes' || app === 'friday') {
     const w = Math.min(NOTES_SIZE.width, Math.max(520, width - 160));
     const h = Math.min(NOTES_SIZE.height, Math.max(360, availableHeight()));
     return {
@@ -92,6 +93,7 @@ export interface WindowsApi {
   newFinderWindow: (location?: FinderLocation) => void;
   openSettings: () => void;
   openNotes: () => void;
+  openFriday: () => void;
   focus: (id: string) => void;
   close: (id: string) => void;
   minimize: (id: string) => void;
@@ -117,7 +119,18 @@ export function useWindows({ folders, collections = [] }: UseWindowsOptions): Wi
       let changed = false;
       const next = current.map((item) => {
         if (item.app !== 'finder' || !item.finder) return item;
-        const nextTitle = locationTitle(item.finder, folders, collections);
+        const location = item.finder;
+        const missing =
+          (location.type === 'folder' && !folders.some(folder => folder.id === location.id)) ||
+          (location.type === 'collection' && !collections.some(collection => collection.id === location.id));
+        if (missing) {
+          changed = true;
+          return {
+            ...item, finder: ALL_SAVES, finderKey: item.finderKey + 1,
+            title: locationTitle(ALL_SAVES, folders, collections),
+          };
+        }
+        const nextTitle = locationTitle(location, folders, collections);
         if (nextTitle === item.title) return item;
         changed = true;
         return { ...item, title: nextTitle };
@@ -215,31 +228,19 @@ export function useWindows({ folders, collections = [] }: UseWindowsOptions): Wi
     [bumpZ, makeWindow],
   );
 
-  const openSettings = useCallback(() => {
+  const openApp = useCallback((app: Exclude<DesktopApp, 'finder'>) => {
     const z = bumpZ();
-    setWindows((current) => {
-      const existing = current.find((item) => item.app === 'settings');
-      if (existing) {
-        return current.map((item) =>
-          item.id === existing.id ? { ...item, minimized: false, z } : item,
-        );
+    setWindows(current => {
+      if (current.some(item => item.app === app)) {
+        return current.map(item => item.app === app ? { ...item, minimized: false, z } : item);
       }
-      return [...current, makeWindow('settings', ALL_SAVES, 'Settings', z)];
+      return [...current, makeWindow(app, ALL_SAVES, appNames[app], z)];
     });
   }, [bumpZ, makeWindow]);
 
-  const openNotes = useCallback(() => {
-    const z = bumpZ();
-    setWindows((current) => {
-      const existing = current.find((item) => item.app === 'notes');
-      if (existing) {
-        return current.map((item) =>
-          item.id === existing.id ? { ...item, minimized: false, z } : item,
-        );
-      }
-      return [...current, makeWindow('notes', ALL_SAVES, 'Notes', z)];
-    });
-  }, [bumpZ, makeWindow]);
+  const openSettings = useCallback(() => openApp('settings'), [openApp]);
+  const openNotes = useCallback(() => openApp('notes'), [openApp]);
+  const openFriday = useCallback(() => openApp('friday'), [openApp]);
 
   const focus = useCallback(
     (id: string) => {
@@ -377,6 +378,7 @@ export function useWindows({ folders, collections = [] }: UseWindowsOptions): Wi
     newFinderWindow,
     openSettings,
     openNotes,
+    openFriday,
     focus,
     close,
     minimize,

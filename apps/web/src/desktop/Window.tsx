@@ -1,3 +1,4 @@
+import { appNames } from './types';
 import { AppIcon } from './AppIcon';
 import { useGenie } from './genie';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -178,6 +179,7 @@ export function Window({
   return (
     <motion.section
       ref={sectionRef}
+      data-app={app}
       aria-label={`${title} window`}
       aria-hidden={minimized || (compact && !active) || undefined}
       initial={false}
@@ -243,7 +245,7 @@ export function Window({
 
         <span className="ml-auto flex items-center gap-1 text-app-subtle" data-no-drag>
           <span className="hidden text-[9px] font-medium uppercase tracking-[0.14em] sm:inline">
-            {app === 'finder' ? 'Finder' : app === 'notes' ? 'Notes' : 'Settings'}
+            {appNames[app]}
           </span>
         </span>
       </header>

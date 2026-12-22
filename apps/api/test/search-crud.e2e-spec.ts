@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
@@ -233,7 +234,7 @@ describe('Search, filters, tags, collections and favorites (e2e)', () => {
       expect(res.body.query).toBe('tsvector');
       expect(res.body.resources.map((item: { id: string }) => item.id)).toEqual([indexingId]);
       expect(res.body.notes).toHaveLength(1);
-      expect(res.body.notes[0].title).toBe('Quick note');
+      expect(res.body.notes[0].title).toBe('Remember the tsvector chapter about ranking.');
       expect(res.body.notes[0].excerpt).toContain('tsvector');
       expect(res.body.notes[0].resourceId).toBe(indexingId);
     });
@@ -627,6 +628,21 @@ describe('Search, filters, tags, collections and favorites (e2e)', () => {
       expect(search.body.map((item: { id: string }) => item.id)).toContain(song.body.id);
     });
 
+    it('keeps chosen tab previews private and preserves user edits during preview repair', async () => {
+      const server = app.getHttpServer();
+      const link = { url: 'https://example.org/notes', title: 'Personal title' };
+      const tabPreview = 'data:image/jpeg;base64,/9j/2Q==';
+      const saved = await request(server).post('/api/v1/resources').set(auth(token))
+        .send({ ...link, tabPreview }).expect(201);
+      const path = `/api/v1/resources/${saved.body.id}`;
+      await request(server).post(path + '/refresh-preview').set(auth(otherToken)).expect(404);
+      await request(server).post(path + '/refresh-preview').set(auth(token)).expect(200, { thumbnailUrl: tabPreview });
+      const result = await request(server).get(path).set(auth(token)).expect(200);
+      expect(result.body).toMatchObject({ ...link, thumbnailUrl: tabPreview });
+      await request(server).post('/api/v1/resources').set(auth(token))
+        .send({ ...link, tabPreview: 'data:text/html;base64,QQ==' }).expect(400);
+    });
+
     it('refreshes metadata for owned resources only', async () => {
       const refreshed = await request(app.getHttpServer())
         .post(`/api/v1/resources/${bookId}/refresh-metadata`)
@@ -662,5 +678,64 @@ describe('Search, filters, tags, collections and favorites (e2e)', () => {
         .send({ url: 'javascript:alert(1)' })
         .expect(400);
     });
+  });
+
+  it('detects tracked variants and serializes competing URL saves per account', async () => {
+    const server = app.getHttpServer();
+    const url = 'https://EXAMPLE.com/postgresql-indexing/?utm_source=feed#read';
+    const preview = await request(server).post('/api/v1/resources/preview').set(auth(token)).send({ url }).expect(200);
+    expect(preview.body.duplicate.id).toBe(indexingId);
+    await request(server).post('/api/v1/resources').set(auth(token)).send({ url }).expect(409);
+    const both = await Promise.all([url, 'https://example.com/postgresql-indexing'].map(link =>
+      request(server).post('/api/v1/resources').set(auth(otherToken)).send({ url: link })));
+    expect(both.map(r => r.status).sort()).toEqual([201,409]);
+  });
+
+  it('updates smart membership and scopes FRIDAY to the folder intersection', async () => {
+    const server = app.getHttpServer();
+    const created = await request(server).post('/api/v1/collections').set(auth(token))
+      .send({ name: 'Auto', rules: { kind: 'article', domain: 'example.com', annotated: true } }).expect(201);
+    const id = created.body.id;
+    expect(created.body.items.map((r: { id: string }) => r.id)).toContain(indexingId);
+    const path = '/api/v1/collections/' + id;
+    await request(server).post(path+'/items').set(auth(token)).send({ resourceId: bookId }).expect(400);
+    const changed = await request(server).patch(path).set(auth(token)).send({ rules: { kind: 'article' } }).expect(200);
+    expect(changed.body.items.map((r: { id: string }) => r.id)).toContain(reactId);
+    const fake = vi.fn(async (_url: string, _opts: RequestInit) => new Response(JSON.stringify({
+      candidates: [{content: { parts: [{ text: 'Study the index.' }] }}],
+    })));
+    vi.stubGlobal('fetch',fake);
+    vi.stubEnv('GEMINI_API_KEY','test-only');
+    try {
+      const ask = (data: object, t = token) => request(server).post('/api/v1/friday').set(auth(t)).send(data);
+      const selection = { type:'collection', id, folderId:researchFolderId };
+      await ask(selection,otherToken).expect(404);
+      await ask({ type:'save', id:indexingId },otherToken).expect(404);
+      expect(fake).not.toHaveBeenCalled();
+      const summary = await ask(selection).expect(200);
+      expect(summary.body.answer).toBe('Study the index.');
+      const prompt = String(fake.mock.calls[0][1].body);
+      expect(prompt).toContain('tsvector');
+      expect(prompt).not.toContain('React Server Components');
+      expect(prompt).not.toContain('test-only');
+      await ask({type:'save',id:indexingId,question:'Next step?',history:'Study the index.'}).expect(200);
+      expect(String(fake.mock.calls[1][1].body)).toContain('Next step?');
+      const notes = await request(server).get('/api/v1/notes').set(auth(token)).expect(200);
+      const noteId = notes.body.find((n: { resourceId: string }) => n.resourceId === indexingId).id;
+      await ask({ type:'note', id:noteId }).expect(200);
+      await ask({ type:'note', id:noteId },otherToken).expect(404);
+      await ask({ type:'folder', id:researchFolderId }).expect(200);
+      await ask({ type: 'chat' }).expect(400);
+      await ask({ type: 'save' }).expect(400);
+      await ask({ type: 'chat', question: 'Suggest study techniques' }).expect(200);
+      const general = String(fake.mock.calls.at(-1)![1].body);
+      expect(general).toContain('No archive data is attached');
+      expect(general).not.toContain('tsvector');
+      vi.stubEnv('GEMINI_API_KEY','');
+      await ask(selection).expect(503);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 });

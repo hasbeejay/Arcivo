@@ -80,6 +80,7 @@ describe('Notes, profile and folder management (e2e)', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ contentMarkdown: '# Plan\n- bring slides\n- book room' })
       .expect(200);
+    expect(patched.body.title).toBe('Seminar plan');
     expect(patched.body.contentMarkdown).toContain('book room');
 
     await request(app.getHttpServer())
@@ -91,6 +92,19 @@ describe('Notes, profile and folder management (e2e)', () => {
       .delete(`/api/v1/notes/${noteId}`)
       .set('Authorization', `Bearer ${token}`)
       .expect(404);
+  });
+
+  it('titles new notes on first autosave and supports explicit regeneration', async () => {
+    const auth = `Bearer ${token}`;
+    const server = app.getHttpServer();
+    const created = await request(server).post('/api/v1/notes').set('Authorization', auth).send({}).expect(201);
+    const path = `/api/v1/notes/${created.body.id}`;
+    const saved = await request(server).patch(path).set('Authorization', auth)
+      .send({ title: 'Untitled note', contentMarkdown: '# **Study plan**\nRead chapter 3' }).expect(200);
+    expect(saved.body.title).toBe('Study plan');
+    const updated = await request(server).patch(path).set('Authorization', auth)
+      .send({ title: 'Untitled note', contentMarkdown: 'Review slides' }).expect(200);
+    expect(updated.body.title).toBe('Review slides');
   });
 
   it('requires authentication for notes', async () => {

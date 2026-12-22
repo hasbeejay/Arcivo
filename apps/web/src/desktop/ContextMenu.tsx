@@ -15,25 +15,37 @@ export type ContextMenuEntry =
     };
 
 interface ContextMenuProps {
+  above?: boolean;
   x: number;
   y: number;
   items: ContextMenuEntry[];
   onClose: () => void;
 }
 
-export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
+export function ContextMenu({ x, y, items, onClose, above = false }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [coords, setCoords] = useState({ left: x, top: y });
 
   useLayoutEffect(() => {
     const el = menuRef.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
+    // Measure the unscaled box, even during the menu entrance animation.
+    const rect = { width: el.offsetWidth, height: el.offsetHeight };
     const padding = 8;
-    const left = Math.min(x, Math.max(padding, window.innerWidth - rect.width - padding));
-    const top = Math.min(y, Math.max(padding, window.innerHeight - rect.height - padding));
+    const left = Math.max(
+      padding,
+      Math.min(above ? x - rect.width / 2 : x, window.innerWidth - rect.width - padding),
+    );
+    const top = Math.max(
+      padding,
+      Math.min(above ? y - rect.height : y, window.innerHeight - rect.height - padding),
+    );
     setCoords({ left, top });
-  }, [x, y, items]);
+  }, [x, y, items, above]);
+
+  useLayoutEffect(() => {
+    menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     const handlePointer = (event: PointerEvent) => {
@@ -43,6 +55,14 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
     };
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      const options = Array.from(menuRef.current?.querySelectorAll('button') ?? []);
+      if (!options.length) return;
+      event.preventDefault();
+      const current = options.findIndex((el) => el === document.activeElement);
+      options[
+        (current + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length
+      ].focus();
     };
     const handleResize = () => onClose();
 
@@ -61,8 +81,13 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
       ref={menuRef}
       role="menu"
       onContextMenu={(event) => event.preventDefault()}
-      style={{ left: coords.left, top: coords.top }}
-      className="fixed z-[120] min-w-[210px] rounded-xl border border-app-border/15 bg-app-panel/95 p-1 text-app-text shadow-2xl backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-100">
+      style={{
+        left: coords.left,
+        top: coords.top,
+        transformOrigin: above ? 'bottom center' : undefined,
+      }}
+      className="arcivo-menu fixed z-[120] max-h-[calc(100dvh-16px)] w-max min-w-[210px] max-w-[min(340px,calc(100vw-16px))] overflow-y-auto rounded-xl border border-app-border/15 bg-app-panel/95 p-1 text-app-text shadow-2xl backdrop-blur-lg"
+    >
       {items.map((entry, index) => {
         if (entry.type === 'divider') {
           return <div key={`div-${index}`} className="my-1 h-px bg-app-border/10" />;
@@ -81,12 +106,15 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
               entry.danger
                 ? 'text-brand-berry-600 hover:bg-brand-berry-500/12 dark:text-brand-coral-300'
                 : 'text-app-text hover:bg-app-accent/12 hover:text-app-accent'
-            }`}>
+            }`}
+          >
             <Icon
               className={`h-3.5 w-3.5 shrink-0 ${entry.danger ? '' : 'text-app-subtle'}`}
               style={entry.iconColor ? { color: entry.iconColor } : undefined}
             />
-            <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+            <span title={entry.label} className="min-w-0 flex-1 truncate">
+              {entry.label}
+            </span>
             {entry.shortcut && (
               <span className="text-[9.5px] font-medium text-app-subtle">{entry.shortcut}</span>
             )}

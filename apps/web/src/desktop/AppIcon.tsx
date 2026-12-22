@@ -2,6 +2,7 @@ import { useId } from 'react';
 
 const colors = {
   finder: ['#89e3d1', '#207a83'],
+  friday: ['#998aff', '#322483'],
   notes: ['#ffde87', '#ec842e'],
   settings: ['#c3d2dc', '#536377'],
   'new-save': ['#ff987e', '#cd204e'],
@@ -75,6 +76,14 @@ export function AppIcon({
               stroke="#e5fff6"
             />
             <rect x="25" y="35" width="14" height="4" rx="2" fill="#338687" />
+          </>
+        )}
+        {name === 'friday' && (
+          <>
+            <path fill="#371e91" opacity=".45" d="M19 50a12 12 0 0 1-2-24 16 16 0 0 1 31 2 11 11 0 0 1-2 22H28l-9 6z"/>
+            <path fill="#effaff" d="M19 47a12 12 0 0 1-2-24 16 16 0 0 1 31 2 11 11 0 0 1-2 22H28l-9 6z"/>
+            <path fill="#6947dd" d="M32 15Q34 29 47 31Q34 33 32 46Q30 33 17 31Q30 29 32 15"/>
+            <path fill="#a1fff9" d="M48 6Q49 13 56 14Q49 15 48 22Q47 15 40 14Q47 13 48 6"/>
           </>
         )}
         {name === 'notes' && (

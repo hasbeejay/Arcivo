@@ -44,6 +44,7 @@ export interface PageMetadata {
 }
 
 export interface ResourcePreview {
+  duplicate?: { id: string; title: string; folder: string } | null;
   url: string;
   title: string;
   description: string;
@@ -59,6 +60,7 @@ export interface ResourcePreview {
 }
 
 export interface SaveResourceInput {
+  tabPreview?: string;
   url: string;
   title?: string;
   folderId?: string;
@@ -187,6 +189,7 @@ export async function saveResource(
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({
       url: input.url,
+      ...(input.tabPreview ? {tabPreview: input.tabPreview} : {}),
       ...(input.title ? { title: input.title } : {}),
       ...(input.pageMetadata ? { pageMetadata: input.pageMetadata } : {}),
       ...(input.folderId ? { folderId: input.folderId } : {}),

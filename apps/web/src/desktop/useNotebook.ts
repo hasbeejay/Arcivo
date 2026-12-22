@@ -11,12 +11,13 @@ import {
 
 type Change = Partial<Pick<WorkspaceNote, 'title' | 'contentMarkdown' | 'resourceId' | 'resource'>>;
 
-export function useNotebook(revision: number, onChanged: () => void) {
+export function useNotebook(revision: number, onChanged: (saved?: WorkspaceNote) => void) {
   const [notes, setNotes] = useState<WorkspaceNote[]>([]);
   const [id, setId] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<'Saved' | 'Editing' | 'Saving…' | 'Retry save'>('Saved');
+  const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const pending = useRef<WorkspaceNote | null>(null);
   const linkChanged = useRef(false);
@@ -31,13 +32,14 @@ export function useNotebook(revision: number, onChanged: () => void) {
     try {
       const data = await fetchNotes();
       if (request !== generation.current) return;
+      setLoadError('');
       const draft = pending.current;
       setNotes(data.map((note) => (note.id === draft?.id ? draft : note)));
       setId((current) => (data.some((note) => note.id === current) ? current : (data[0]?.id ?? '')));
     } catch (err) {
-      setError(apiErrorMessage(err));
+      if (request === generation.current) setLoadError(apiErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (request === generation.current) setLoading(false);
     }
   }, []);
   useEffect(() => {
@@ -64,7 +66,8 @@ export function useNotebook(revision: number, onChanged: () => void) {
           pending.current = null;
           generation.current++;
           setNotes((list) => [saved, ...list.filter((n) => n.id !== saved.id)]);
-          if (saved.resourceId || linkChanged.current) changed.current();
+          if (linkChanged.current) changed.current();
+          else if (saved.resourceId) changed.current(saved);
           linkChanged.current = false;
         }
         setStatus('Saved');
@@ -135,5 +138,5 @@ export function useNotebook(revision: number, onChanged: () => void) {
       setBusy(false);
     }
   }
-  return { notes, selected, loading, busy, status, error, edit, flush, navigate, load };
+  return { notes, selected, loading, busy, status, loadError, error: error || loadError, edit, flush, navigate, load };
 }

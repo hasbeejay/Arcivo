@@ -1,3 +1,4 @@
+import { appNames } from './types';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Clock,
@@ -104,7 +105,7 @@ export function MenuBar({
     action();
   };
 
-  const appLabel = activeApp === 'settings' ? 'Settings' : activeApp === 'finder' ? 'Finder' : 'Desktop';
+  const appLabel = activeApp ? appNames[activeApp] : 'Desktop';
 
   return (
     <header className="glass-panel absolute inset-x-0 top-0 z-[60] flex h-[30px] items-center gap-1 border-x-0 border-t-0 px-2 text-app-text shadow-sm">

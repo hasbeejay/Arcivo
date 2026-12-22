@@ -1,0 +1,55 @@
+.friday-app {
+  container-type:inline-size;
+  position:relative;
+  display:flex;
+  flex:1;
+  min-height:0;
+  font-size:13px;
+  --accent:#7563e1;
+  background:rgb(var(--app-panel));
+}
+.friday-app aside, .friday-thread { display:flex; flex-direction:column; gap:12px; min-width:0; padding:18px }
+.friday-app aside { width:234px; flex-shrink:0; border-right:1px solid rgb(var(--app-border)/.1); background:rgb(var(--app-bg)) }
+.friday-app small { color:rgb(var(--app-muted)); font-size:11px }
+.friday-app button,.source-search,.friday-bar { display:flex; align-items:center; gap:7px }
+.friday-app button { border-radius:10px; padding:8px; text-align:left; font-size:12px; font-weight:600 }
+.friday-app button:hover { background-color:#8473e31c }
+.friday-app button[aria-pressed=true] { background:#8677ed26 }
+.friday-app button svg { flex-shrink:0; color:var(--accent) }
+.source-kinds { display:grid; grid-template-columns:1fr 1fr; gap:3px }
+.source-kinds button { font-size:11px; padding:7px 5px }
+.source-search,.friday-thread .friday-question {
+  border:1px solid rgb(var(--app-border)/.14);
+  border-radius:12px; padding:8px 10px;
+  background:rgb(var(--app-card));
+}
+.friday-app input { min-width:0; flex:1; background:transparent; outline:none }
+.friday-app :is(.source-search,.friday-question):focus-within { border-color:var(--accent); box-shadow:0 0 0 3px #7563e115 }
+.source-list { min-height:0; flex:1; overflow-y:auto }
+.source-list button { width:100% }
+.friday-app .source-toggle { display:none }
+.friday-thread {
+  flex:1;
+  background:radial-gradient(ellipse at 70% 10%,#9880fa1c,transparent 54%),radial-gradient(ellipse at left bottom,#57caff12,transparent 55%);
+}
+.friday-bar strong { flex:1 }
+.friday-bar button,.friday-welcome button { border:1px solid rgb(var(--app-border)/.12); background:rgb(var(--app-card)/.7) }
+.friday-thread .friday-log { flex:1; max-height:none; user-select:text; padding:0 6px }
+.friday-thread .friday-log p { margin:12px 0 18px }
+.friday-thread .friday-log [data-from=You] { margin-left:auto }
+.friday-thread .friday-log [data-from=FRIDAY]::before { content:'✦  FRIDAY'; display:block; color:var(--accent); font-size:11px; letter-spacing:.08em; font-weight:700 }
+.friday-thread .friday-log [role=alert] { padding:12px; border-radius:12px; background:#f790451a }
+.friday-thread .friday-question { padding:7px 7px 7px 14px; box-shadow:0 6px 18px -12px #473ab944 }
+.friday-thread .friday-question button { background:#6655ce; padding:10px }
+.friday-thread .friday-question button:disabled { opacity:.5 }
+.friday-thread .friday-question button svg { color:white }
+.friday-welcome { min-height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:12px }
+.friday-welcome > svg { filter:drop-shadow(0 7px 12px #6854de40) }
+.friday-welcome h2 { margin-top:14px; font-weight:750; font-size:clamp(21px,4cqw,30px); letter-spacing:-.04em }
+.friday-welcome p { color:rgb(var(--app-muted)); max-width:295px }
+@container (max-width:650px) {
+  .friday-app aside { display:none }
+  .friday-app aside.show-picker { display:flex; position:absolute; inset:0; width:100%; z-index:1 }
+  .friday-app .source-toggle { display:flex }
+  .friday-thread { padding:12px; gap:8px }
+}

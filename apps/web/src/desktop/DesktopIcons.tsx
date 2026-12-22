@@ -1,3 +1,5 @@
+import { Fragment } from 'react';
+import { FridayButton } from './Friday';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Folder as FolderIcon } from 'lucide-react';
 import { AppIcon, type IconName } from './AppIcon';
@@ -113,7 +115,7 @@ export function DesktopIcons({
       {
         id: 'smart-notes',
         label: 'Notes',
-        count: 0, // The Finder count only covers links with annotations.
+        count: counts.notes,
         icon: 'notes',
         open: onOpenNotes,
       },
@@ -320,8 +322,8 @@ export function DesktopIcons({
           ? folders.find((f) => `folder-${f.id}` === item.id)
           : undefined;
         return (
+          <Fragment key={item.id}>
           <button
-            key={item.id}
             type="button"
             onPointerDown={(event) => beginDrag(event, item, position)}
             onDoubleClick={() => {
@@ -397,6 +399,13 @@ export function DesktopIcons({
               {item.label}
             </span>
           </button>
+          {active && folderMatch && (
+            <div className="absolute z-20 rounded-xl bg-app-panel p-1 shadow-lg"
+              style={{ left: Math.min(Math.max(0, size.width - 170),position.x), top: position.y > 45 ? position.y - 41 : position.y + 87 }}>
+              <FridayButton target={{ type: 'folder', id: folderMatch.id, title: folderMatch.name }}/>
+            </div>
+          )}
+          </Fragment>
         );
       })}
     </div>

@@ -138,6 +138,7 @@ model Collection {
   description String?
   color       String   @default("#96B49E")
   icon        String   @default("layers")
+  rules       Json?
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 

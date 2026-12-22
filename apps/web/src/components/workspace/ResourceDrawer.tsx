@@ -1,3 +1,4 @@
+import { FridayButton } from '../../desktop/Friday';
 import { ResourceEditor } from './ResourceEditor';
 import { ResourceCover } from './ResourceCover';
 import type { UpdateResourceInput } from '../../lib/resources';
@@ -352,6 +353,9 @@ export function ResourceDrawer({
                       className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-rose-600 hover:bg-rose-500/10 dark:text-rose-300">
                       <Trash2 size={14} /> Delete
                     </button>
+                  </div>
+                  <div className="mt-3">
+                    <FridayButton target={{ type: 'save', id: resource.id, title: resource.title }}/>
                   </div>
                   {resource.aiSummary.length > 0 && (
                     <ul className="mt-4 list-inside list-disc text-sm text-app-muted">

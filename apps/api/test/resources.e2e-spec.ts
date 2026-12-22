@@ -118,6 +118,7 @@ describe('Resources and folders (e2e)', () => {
     expect(res.body.isFavorite).toBe(false);
     expect(res.body.hasSnapshot).toBe(false);
     expect(res.body.aiSummary).toEqual([]);
+    expect(res.body.note.title).toBe('Watch the indexing chapter again.');
     expect(res.body.note.body).toBe('Watch the indexing chapter again.');
     expect(res.body.folder.id).toBe(folderId);
 
@@ -242,6 +243,19 @@ describe('Resources and folders (e2e)', () => {
     expect(res.body.name).toBe('Reading list');
     expect(res.body.description).toBe('Saved for later');
     expect(res.body.count).toBe(0);
+  });
+
+  it('only creates a linked note when the user adds text', async () => {
+    const server = app.getHttpServer();
+    const auth = `Bearer ${token}`;
+    const saved = await request(server).post('/api/v1/resources').set('Authorization', auth)
+      .send({ url: 'https://example.com/without-note', note: '   ' }).expect(201);
+    expect(saved.body.note).toBeNull();
+    const notes = await request(server).get('/api/v1/notes').set('Authorization', auth).expect(200);
+    expect(notes.body.some((n: { resourceId: string }) => n.resourceId === saved.body.id)).toBe(false);
+    const changed = await request(server).patch(`/api/v1/resources/${saved.body.id}`)
+      .set('Authorization', auth).send({ note: '- [ ] Review chapter 2\nThen write questions' }).expect(200);
+    expect(changed.body.note.title).toBe('Review chapter 2');
   });
 
   it('persists drawer edits and keeps the annotation in Notes after deletion', async () => {

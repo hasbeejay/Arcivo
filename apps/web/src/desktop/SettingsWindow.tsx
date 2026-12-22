@@ -721,7 +721,7 @@ export function SettingsWindow({
                 <SyncRow icon={Layers} label="Saved pages & reader snapshots" count={counts.resources} />
                 <SyncRow icon={FolderIcon} label="Folders and categories" count={counts.folders} />
                 <SyncRow icon={Star} label="Liked saves" count={counts.favorites} />
-                <SyncRow icon={StickyNote} label="Notes on saves" count={counts.notes} />
+                <SyncRow icon={StickyNote} label="Notes" count={counts.notes} />
               </div>
             </Panel>
 

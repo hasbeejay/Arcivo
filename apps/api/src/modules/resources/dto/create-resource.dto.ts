@@ -9,6 +9,7 @@ import {
   IsUrl,
   IsUUID,
   MaxLength,
+  Matches,
   ValidateNested,
 } from 'class-validator';
 import { PageMetadataDto } from './page-metadata.dto.js';
@@ -47,6 +48,12 @@ export class CreateResourceDto {
   @IsString()
   @MaxLength(2000)
   note?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(65536)
+  @Matches(/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/)
+  tabPreview?: string;
 
   @IsOptional()
   @ValidateNested()

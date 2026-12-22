@@ -1,4 +1,5 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { matchesRules, type Rules } from './rules.js';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
@@ -37,6 +38,7 @@ function toCollectionResponse(collection: CollectionWithItems) {
     description: collection.description ?? '',
     color: collection.color,
     icon: collection.icon,
+    rules: collection.rules,
     count: collection.items.length,
     items: collection.items.map((item) => ({
       id: item.resource.id,
@@ -58,6 +60,31 @@ function toCollectionResponse(collection: CollectionWithItems) {
 export class CollectionsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private validateRules(rules?: Rules) {
+    if (!rules || !Object.values(rules).some(Boolean)) {
+      throw new BadRequestException('Choose at least one rule.');
+    }
+    return { ...rules };
+  }
+
+  private async resolve(userId: string, rows: CollectionWithItems[]) {
+    const candidates = rows.some(row => row.rules) ? await this.prisma.resource.findMany({
+      where: { userId },
+      select: { ...collectionInclude.items.include.resource.select,
+        tags: { select: { tagId: true } }, _count: { select: { notes: true } } },
+      orderBy: { createdAt: 'desc' },
+    }) : [];
+    return rows.map(row => {
+      const result = toCollectionResponse(row);
+      if (!row.rules) return result;
+      const items = candidates.filter(item => matchesRules(row.rules as Rules, {
+        ...item, kind: item.resourceType === 'GENERAL' ? 'article' : item.resourceType.toLowerCase(),
+        tagIds: item.tags.map(tag => tag.tagId), annotated: item._count.notes > 0,
+      })).map(({ tags, _count, createdAt, ...resource }, position) => ({ ...resource, position }));
+      return { ...result, items, count: items.length };
+    });
+  }
+
   async list(userId: string) {
     const collections = await this.prisma.collection.findMany({
       where: { userId },
@@ -65,11 +92,11 @@ export class CollectionsService {
       orderBy: [{ createdAt: 'asc' }],
     });
 
-    return collections.map(toCollectionResponse);
+    return this.resolve(userId, collections);
   }
 
   async findOne(userId: string, id: string) {
-    return toCollectionResponse(await this.assertCollection(userId, id));
+    return (await this.resolve(userId, [await this.assertCollection(userId, id)]))[0];
   }
 
   async create(userId: string, dto: CreateCollectionDto) {
@@ -80,6 +107,7 @@ export class CollectionsService {
     if (existing) throw new ConflictException('A collection with that name already exists.');
 
     const resourceIds = [...new Set(dto.resourceIds ?? [])];
+    if (dto.rules && resourceIds.length) throw new BadRequestException('Smart collections manage their own membership.');
     if (resourceIds.length) await this.assertResources(userId, resourceIds);
 
     try {
@@ -87,6 +115,7 @@ export class CollectionsService {
         data: {
           userId,
           name: dto.name,
+          rules: dto.rules ? this.validateRules(dto.rules) : undefined,
           description: dto.description || null,
           color: dto.color ?? '#96B49E',
           icon: dto.icon ?? 'layers',
@@ -97,7 +126,7 @@ export class CollectionsService {
         include: collectionInclude,
       });
 
-      return toCollectionResponse(collection);
+      return (await this.resolve(userId, [collection]))[0];
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictException('A collection with that name already exists.');
@@ -107,7 +136,8 @@ export class CollectionsService {
   }
 
   async update(userId: string, id: string, dto: UpdateCollectionDto) {
-    await this.assertCollection(userId, id);
+    const current = await this.assertCollection(userId, id);
+    if (dto.rules && !current.rules) throw new BadRequestException('Create a new smart collection instead.');
 
     if (dto.name) {
       const conflict = await this.prisma.collection.findFirst({
@@ -121,6 +151,7 @@ export class CollectionsService {
       const collection = await this.prisma.collection.update({
         where: { id },
         data: {
+          ...(dto.rules ? { rules: this.validateRules(dto.rules) } : {}),
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.description !== undefined ? { description: dto.description || null } : {}),
           ...(dto.color !== undefined ? { color: dto.color } : {}),
@@ -129,7 +160,7 @@ export class CollectionsService {
         include: collectionInclude,
       });
 
-      return toCollectionResponse(collection);
+      return (await this.resolve(userId, [collection]))[0];
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictException('A collection with that name already exists.');
@@ -145,7 +176,9 @@ export class CollectionsService {
   }
 
   async addItem(userId: string, id: string, dto: AddCollectionItemDto) {
-    await this.assertCollection(userId, id);
+    if ((await this.assertCollection(userId, id)).rules) {
+      throw new BadRequestException('Edit smart collection rules to change membership.');
+    }
     await this.assertResources(userId, [dto.resourceId]);
 
     const last = await this.prisma.collectionItem.findFirst({
@@ -164,7 +197,9 @@ export class CollectionsService {
   }
 
   async removeItem(userId: string, id: string, resourceId: string) {
-    await this.assertCollection(userId, id);
+    if ((await this.assertCollection(userId, id)).rules) {
+      throw new BadRequestException('Edit smart collection rules to change membership.');
+    }
     await this.prisma.collectionItem.deleteMany({ where: { collectionId: id, resourceId } });
     return this.findOne(userId, id);
   }

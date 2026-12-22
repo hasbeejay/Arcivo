@@ -1,3 +1,4 @@
+import type { Rules } from '../../../api/src/modules/collections/rules';
 import {
   BookOpen,
   Code2,
@@ -34,6 +35,7 @@ export interface WorkspaceTag {
 }
 
 export interface WorkspaceCollection {
+  rules?: Rules | null;
   id: string;
   name: string;
   description: string;

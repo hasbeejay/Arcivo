@@ -1,4 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ItemMenuButton } from './ItemMenu';
+import { FridayButton, Tools } from './Friday';
+import { Network, WandSparkles } from 'lucide-react';
+import type { WorkspaceNote } from '../lib/notes';
+import { useContext, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   AlertCircle,
   Check,
@@ -42,6 +46,12 @@ import {
 interface FinderProps {
   location: FinderLocation;
   navigationKey: number;
+  recentSince: number;
+  notes: WorkspaceNote[];
+  notesLoading: boolean;
+  notesError: string;
+  onRetryNotes: () => void;
+  onOpenNote: (id?: string) => void;
   resources: WorkspaceResource[];
   folders: WorkspaceFolder[];
   tags: WorkspaceTag[];
@@ -77,6 +87,7 @@ interface Filters {
   folderId: string;
 }
 
+const RESULT_BATCH = 18;
 const emptyFilters: Filters = { type: '', tags: [], favorite: false, folderId: '' };
 
 const smartItems: SmartItem[] = [
@@ -110,14 +121,14 @@ const viewCopy: Record<SmartView, { subtitle: string; emptyTitle: string; empty:
     empty: 'Tap the star on any save to keep it in this folder.',
   },
   recent: {
-    subtitle: 'The newest additions to your archive.',
+    subtitle: 'Links saved in the last seven days.',
     emptyTitle: 'Nothing recent',
     empty: 'New saves will land here first.',
   },
   notes: {
-    subtitle: 'Ideas and reminders attached to the things you saved.',
+    subtitle: 'Your notebook, including notes linked to saved resources.',
     emptyTitle: 'No notes yet',
-    empty: 'Add a thought when you save or open a resource.',
+    empty: 'Write a note here or add one to a saved link.',
   },
 };
 
@@ -133,6 +144,7 @@ function subtitleFor(
   }
   if (location.type === 'collection') {
     const collection = collections.find((item) => item.id === location.id);
+    if (collection?.rules) return 'Smart collection · Saves appear automatically when they match all rules.';
     return collection?.description || 'A hand-picked collection of saves.';
   }
   return `Every ${kindMeta[location.id].label.toLowerCase()} you have archived.`;
@@ -187,12 +199,18 @@ function matchesFilters(resource: WorkspaceResource, filters: Filters): boolean 
 export function Finder({
   location,
   navigationKey,
+  recentSince,
+  notes: notebook,
+  notesLoading,
+  notesError,
+  onRetryNotes,
+  onOpenNote,
   resources,
   folders,
   tags,
   collections,
-  loading,
-  error,
+  loading: archiveLoading,
+  error: archiveError,
   compact,
   onNavigate,
   onRetry,
@@ -208,10 +226,17 @@ export function Finder({
   onRemoveFromCollection,
   onSearchResources,
 }: FinderProps) {
+  const openTool = useContext(Tools);
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [sort, setSort] = useState<SortMode>('newest');
-  const [filters, setFilters] = useState<Filters>(emptyFilters);
+  // Store stable tag IDs, then resolve names for the API and filter pills.
+  const [selection, setFilters] = useState<Filters>(emptyFilters);
+  const filters = useMemo(() => ({
+    ...selection,
+    folderId: folders.some(folder => folder.id === selection.folderId) ? selection.folderId : '',
+    tags: tags.filter(tag => selection.tags.includes(tag.id)).map(tag => tag.name),
+  }), [selection, folders, tags]);
   const [filterOpen, setFilterOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -267,8 +292,24 @@ export function Finder({
     (filters.favorite ? 1 : 0) +
     (filters.folderId ? 1 : 0);
   const hasFilters = activeFilterCount > 0;
-  const serverActive = hasSearch || hasFilters;
-  const isCollection = location.type === 'collection';
+  const isNotes = location.type === 'smart' && location.id === 'notes';
+  const loading = isNotes ? notesLoading : archiveLoading;
+  const error = isNotes ? notesError : archiveError;
+  const serverActive = !isNotes && (hasSearch || hasFilters);
+  const folderById = useMemo(() => new Map(folders.map(folder => [folder.id, folder])), [folders]);
+  // Keep card callbacks stable while always dispatching to the latest desktop state.
+  const handlers = useRef({ onOpenResource, onToggleFavorite, onRemoveFromCollection });
+  useLayoutEffect(() => {
+    handlers.current = { onOpenResource, onToggleFavorite, onRemoveFromCollection };
+  }, [onOpenResource, onToggleFavorite, onRemoveFromCollection]);
+  const collectionId = currentCollection?.rules ? undefined : currentCollection?.id;
+  const cardActions = useMemo(() => ({
+    onOpen: (id: string) => handlers.current.onOpenResource(id),
+    onToggleFavorite: (id: string) => handlers.current.onToggleFavorite(id),
+    onRemove: collectionId
+      ? (id: string) => handlers.current.onRemoveFromCollection(collectionId, id)
+      : undefined,
+  }), [collectionId]);
 
   useEffect(() => {
     if (!serverActive) {
@@ -338,10 +379,7 @@ export function Finder({
     () => resources.filter((resource) => resource.isFavorite).length,
     [resources],
   );
-  const noteCount = useMemo(
-    () => resources.filter((resource) => resource.note).length,
-    [resources],
-  );
+  const noteCount = notebook.length;
   const kindCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     resources.forEach((resource) => {
@@ -350,7 +388,12 @@ export function Finder({
     return counts;
   }, [resources]);
 
+  const recent = useMemo(
+    () => resources.filter(resource => Date.parse(resource.createdAt) >= recentSince),
+    [resources, recentSince],
+  );
   const baseList = useMemo(() => {
+    if (location.type === 'smart' && location.id === 'recent') return recent;
     if (location.type === 'collection') {
       const collection = collections.find((item) => item.id === location.id);
       if (!collection) return [];
@@ -362,13 +405,12 @@ export function Finder({
     return resources.filter((resource) => {
       if (location.type === 'smart') {
         if (location.id === 'liked') return resource.isFavorite;
-        if (location.id === 'notes') return Boolean(resource.note);
         return true;
       }
       if (location.type === 'folder') return resource.folderId === location.id;
       return resource.kind === location.id;
     });
-  }, [collections, location, resources]);
+  }, [collections, location, resources, recent]);
 
   const visible = useMemo(() => {
     if (serverActive && serverResults !== null) {
@@ -392,27 +434,55 @@ export function Finder({
     });
   }, [baseList, filters, folders, query, resources, serverActive, serverResults, sort]);
 
-  const notes = useMemo(
-    () =>
-      visible
-        .filter((resource) => resource.note)
-        .sort(
-          (a, b) =>
-            new Date(b.note?.updatedAt ?? b.createdAt).getTime() -
-            new Date(a.note?.updatedAt ?? a.createdAt).getTime(),
-        ),
-    [visible],
-  );
+  // Standalone notes have no resource, and several notes can share one save.
+  const resourceById = useMemo(() => new Map(resources.map(r => [r.id, r])), [resources]);
+  const notes = useMemo(() => {
+    if (!isNotes) return [];
+    const term = trimmedQuery.toLowerCase();
+    return notebook.filter(note => {
+      const linked = note.resourceId ? resourceById.get(note.resourceId) : undefined;
+      if (hasFilters && (!linked || !matchesFilters(linked, filters))) return false;
+      if (!term) return true;
+      const folder = linked && folders.find(item => item.id === linked.folderId);
+      return [note.title, note.contentMarkdown, note.resource?.title, note.resource?.url,
+        linked?.description, folder?.name, ...(linked?.tags ?? [])]
+        .some(field => field?.toLowerCase().includes(term));
+    }).sort((a, b) => {
+      if (sort === 'title') return a.title.localeCompare(b.title);
+      const delta = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+      return sort === 'oldest' ? -delta : delta;
+    });
+  }, [isNotes, notebook, trimmedQuery, resourceById, hasFilters, filters, folders, sort]);
 
-  const isNotes = location.type === 'smart' && location.id === 'notes';
-  const showNotes = isNotes;
   const itemCount = isNotes ? notes.length : visible.length;
+  // Filter and count the complete dataset, but mount cards only as the user approaches them.
+  const scrollPane = useRef<HTMLDivElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const [limit, setLimit] = useState(RESULT_BATCH);
+  const hasMore = !loading && !error && limit < itemCount;
+  useLayoutEffect(() => {
+    setLimit(RESULT_BATCH);
+    if (scrollPane.current) scrollPane.current.scrollTop = 0;
+  }, [navigationKey, view, trimmedQuery, selection, sort]);
+
+  useEffect(() => {
+    const target = moreButton.current;
+    if (!hasMore || !target || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      startTransition(() => setLimit(current => current === limit ? current + RESULT_BATCH : current));
+    }, { root: scrollPane.current, rootMargin: '0px 0px 450px 0px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, limit]);
+
   const hasQuery = trimmedQuery.length > 0;
   const hasNarrowing = hasQuery || hasFilters;
 
   const handleQueryChange = (value: string) => {
     setQuery(value);
-    if (value.trim().length >= 2 && sort === 'newest') setSort('relevance');
+    if (!isNotes && value.trim().length >= 2 && sort === 'newest') setSort('relevance');
     if (value.trim().length < 2 && sort === 'relevance') setSort('newest');
   };
 
@@ -425,11 +495,13 @@ export function Finder({
   const clearFilters = () => setFilters(emptyFilters);
 
   const toggleTag = (name: string) => {
+    const id = tags.find(tag => tag.name === name)?.id;
+    if (!id) return;
     setFilters((current) => ({
       ...current,
-      tags: current.tags.includes(name)
-        ? current.tags.filter((tag) => tag !== name)
-        : [...current.tags, name],
+      tags: current.tags.includes(id)
+        ? current.tags.filter((tag) => tag !== id)
+        : [...current.tags, id],
     }));
   };
 
@@ -461,7 +533,7 @@ export function Finder({
 
   const smartRows = smartItems.map((item) => {
     const count =
-      item.id === 'liked' ? favouriteCount : item.id === 'notes' ? noteCount : resources.length;
+      item.id === 'liked' ? favouriteCount : item.id === 'notes' ? noteCount : item.id === 'recent' ? recent.length : resources.length;
     return { ...item, count };
   });
 
@@ -610,7 +682,7 @@ export function Finder({
             <SidebarRow
               key={collection.id}
               active={sameLocation(location, { type: 'collection', id: collection.id })}
-              icon={Layers}
+              icon={collection.rules ? WandSparkles : Layers}
               iconClassName="text-[color:var(--row-color)]"
               color={collection.color}
               label={collection.name}
@@ -766,15 +838,15 @@ export function Finder({
       <div className="flex min-w-0 flex-1 flex-col">
         {compact && compactNav}
 
-        <div className="flex flex-wrap items-center gap-2 border-b border-app-border/10 px-3 py-2">
-          <div className="flex items-center gap-0.5 rounded-lg border border-app-border/10 bg-app-card/50 p-0.5">
+        <div className="finder-tools flex flex-wrap items-center gap-2 border-b border-app-border/10 px-3 py-2">
+          <div data-view={view} className="finder-view flex items-center gap-0.5 rounded-lg border border-app-border/10 bg-app-card/50 p-0.5">
             <button
               type="button"
               onClick={() => setView('grid')}
               aria-label="Grid view"
               aria-pressed={view === 'grid'}
               className={`rounded-md p-1.5 transition-colors ${
-                view === 'grid' ? 'bg-app-accent/15 text-app-accent' : 'text-app-subtle hover:text-app-text'
+                view === 'grid' ? 'text-app-accent' : 'text-app-subtle hover:text-app-text'
               }`}>
               <LayoutGrid className="h-3.5 w-3.5" />
             </button>
@@ -784,13 +856,13 @@ export function Finder({
               aria-label="List view"
               aria-pressed={view === 'list'}
               className={`rounded-md p-1.5 transition-colors ${
-                view === 'list' ? 'bg-app-accent/15 text-app-accent' : 'text-app-subtle hover:text-app-text'
+                view === 'list' ? 'text-app-accent' : 'text-app-subtle hover:text-app-text'
               }`}>
               <List className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <label className="flex min-w-[140px] flex-1 items-center gap-2 rounded-lg border border-app-border/10 bg-app-card/50 px-2.5 py-1.5 focus-within:border-app-accent/40">
+          <label className="finder-search flex min-w-[140px] flex-1 items-center gap-2 rounded-lg border border-app-border/10 bg-app-card/50 px-2.5 py-1.5 focus-within:border-app-accent/40">
             {searching && serverActive ? (
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-app-accent" />
             ) : (
@@ -838,7 +910,7 @@ export function Finder({
               <div
                 role="dialog"
                 aria-label="Filter saves"
-                className="absolute right-0 top-full z-40 mt-1.5 w-[290px] max-w-[calc(100vw-24px)] rounded-xl border border-app-border/15 bg-app-panel/95 p-3 text-left shadow-2xl backdrop-blur-2xl">
+                className="absolute right-0 top-full z-40 mt-1.5 w-[290px] max-w-[calc(100vw-24px)] rounded-xl border border-app-border/15 bg-app-panel/95 p-3 text-left shadow-2xl backdrop-blur-lg">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-app-subtle">Filters</span>
                   <button
@@ -947,9 +1019,9 @@ export function Finder({
             <select
               value={sort}
               onChange={(event) => setSort(event.target.value as SortMode)}
-              aria-label="Sort saves"
+              aria-label={isNotes ? 'Sort notes' : 'Sort saves'}
               className="appearance-none rounded-lg border border-app-border/10 bg-app-card/50 py-1.5 pl-2.5 pr-7 text-[11px] font-semibold text-app-muted outline-none">
-              {hasSearch && <option value="relevance">Relevance</option>}
+              {!isNotes && hasSearch && <option value="relevance">Relevance</option>}
               <option value="newest">Newest</option>
               <option value="oldest">Oldest</option>
               <option value="title">Title</option>
@@ -959,10 +1031,11 @@ export function Finder({
 
           <button
             type="button"
-            onClick={() => onNewSave(currentFolder?.id)}
+            aria-label={isNotes ? 'New Note' : 'New Save'}
+            onClick={() => isNotes ? onOpenNote() : onNewSave(currentFolder?.id)}
             className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-berry-600 to-brand-coral-500 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm shadow-brand-berry-600/25 transition-transform hover:-translate-y-0.5">
             <Plus className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">New Save</span>
+            <span className="hidden sm:inline">{isNotes ? 'New Note' : 'New Save'}</span>
           </button>
         </div>
 
@@ -1007,7 +1080,16 @@ export function Finder({
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-3 sm:px-4">
+        <div ref={scrollPane} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 pt-3 sm:px-4">
+          <div className="finder-discovery mb-3 flex flex-wrap gap-1.5">
+            <button onClick={() => openTool({ type: 'graph' })}><Network size={14}/>Knowledge graph</button>
+            <button onClick={() => openTool({ type: 'smart', folderId: currentFolder?.id })}>
+              <WandSparkles size={14}/>Smart collection
+            </button>
+            {currentCollection?.rules && <button onClick={() => openTool({ type: 'smart', collection: currentCollection })}>Edit rules</button>}
+            {currentFolder && <FridayButton target={{ type: 'folder', id: currentFolder.id, title }}/>}
+            {currentCollection && <FridayButton target={{ type: 'collection', id: currentCollection.id, title }}/>}
+          </div>
           <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
             <div>
               <h2 className="text-[15px] font-bold tracking-tight text-app-text">{title}</h2>
@@ -1040,48 +1122,53 @@ export function Finder({
               <p className="mt-1 max-w-sm text-[11px] text-app-muted">{error}</p>
               <button
                 type="button"
-                onClick={onRetry}
+                onClick={isNotes ? onRetryNotes : onRetry}
                 className="mt-3 rounded-xl bg-app-text px-3 py-1.5 text-[11px] font-semibold text-app-bg">
                 Try again
               </button>
             </div>
-          ) : showNotes ? (
+          ) : isNotes ? (
             notes.length ? (
               <div
                 className="grid gap-3"
-                style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${compact ? 210 : 230}px, 1fr))` }}>
-                {notes.map((resource, index) => {
-                  const folder = folders.find((item) => item.id === resource.folderId);
+                style={{ gridTemplateColumns: view === 'list' ? 'minmax(0, 1fr)' : `repeat(auto-fill, minmax(${compact ? 210 : 230}px, 1fr))` }}>
+                {notes.slice(0, limit).map((note) => {
+                  const resource = note.resourceId ? resourceById.get(note.resourceId) : undefined;
+                  const folder = folders.find((item) => item.id === resource?.folderId);
                   return (
+                    <div key={note.id} data-arcivo-note={note.id} className="relative min-w-0">
                     <button
-                      key={resource.id}
                       type="button"
-                      onClick={() => onOpenResource(resource.id)}
+                      onClick={() => onOpenNote(note.id)}
                       style={{
-                        animationDelay: `${Math.min(index * 40, 240)}ms`,
                         borderTopColor: folder?.color ?? 'rgb(var(--app-accent) / 0.5)',
                       }}
-                      className="animate-float-in group flex flex-col rounded-2xl border border-app-border/10 border-t-2 bg-app-card/85 p-3.5 text-left transition-[transform,border-color,background-color,box-shadow] hover:-translate-y-0.5 hover:border-app-accent/30 hover:shadow-lg">
-                      <div className="flex items-center justify-between gap-2">
+                      className="finder-card finder-note group flex h-full w-full min-w-0 flex-col break-words rounded-2xl border border-app-border/10 border-t-2 bg-app-card/85 p-3.5 text-left">
+                      <div className="flex items-center justify-between gap-2 pr-16">
                         <span className="flex min-w-0 items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-app-subtle">
                           <FolderIcon className="h-3 w-3 shrink-0" style={{ color: folder?.color }} />
-                          <span className="truncate">{folder?.name ?? 'Unfiled'}</span>
+                          <span className="truncate">{note.resourceId ? folder?.name ?? 'Unfiled' : 'Notebook'}</span>
                         </span>
                         <StickyNote className="h-3.5 w-3.5 shrink-0 text-brand-caramel-500" />
                       </div>
                       <h4 className="mt-2.5 line-clamp-2 text-[13px] font-bold leading-snug text-app-text transition-colors group-hover:text-app-accent">
-                        {resource.note?.title || resource.title}
+                        {note.title || 'Untitled note'}
                       </h4>
                       <p className="mt-1.5 line-clamp-4 whitespace-pre-line text-[11px] leading-relaxed text-app-muted">
-                        {resource.note?.body}
+                        {note.contentMarkdown || 'Empty note'}
                       </p>
                       <div className="mt-3 flex items-center justify-between border-t border-app-border/10 pt-2 text-[9.5px] text-app-subtle">
-                        <span className="truncate">{resource.title}</span>
+                        <span className="truncate">{resource?.title ?? note.resource?.title ?? 'Standalone note'}</span>
                         <span className="shrink-0">
-                          {timeAgo(resource.note?.updatedAt ?? resource.createdAt)}
+                          {timeAgo(note.updatedAt)}
                         </span>
                       </div>
                     </button>
+                    <div className="absolute right-2 top-2 flex items-center gap-1">
+                      <FridayButton small target={{ type: 'note', id: note.id, title: note.title }}/>
+                      <ItemMenuButton title={note.title || 'Untitled note'} />
+                    </div>
+                    </div>
                   );
                 })}
               </div>
@@ -1094,61 +1181,36 @@ export function Finder({
                     ? 'Try a different word or clear filters to see every note.'
                     : emptyCopy(location)
                 }
-                actionLabel={hasNarrowing ? 'Clear search' : 'New Save'}
-                onAction={() => (hasNarrowing ? clearAll() : onNewSave(currentFolder?.id))}
+                actionLabel={hasNarrowing ? 'Clear search' : 'New Note'}
+                onAction={() => (hasNarrowing ? clearAll() : onOpenNote())}
               />
             )
           ) : visible.length ? (
-            view === 'grid' ? (
-              <div
-                className="grid gap-3"
-                style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${compact ? 210 : 218}px, 1fr))` }}>
-                {visible.map((resource, index) => (
-                  <div key={resource.id} draggable onDragStart={(event) => {
+            <div
+              className={view === 'grid' ? 'grid gap-3' : 'space-y-1.5'}
+              style={view === 'grid' ? {
+                gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${compact ? 210 : 218}px), 1fr))`,
+              } : undefined}>
+              {visible.slice(0, limit).map(resource => (
+                <div
+                  key={resource.id}
+                  className="min-w-0"
+                  draggable
+                  onDragStart={(event) => {
                     event.dataTransfer.effectAllowed = 'move';
                     event.dataTransfer.setData('text/arcivo-resource', resource.id);
                     event.dataTransfer.setData('text/plain', resource.id);
                   }}>
                   <ResourceCard
                     resource={resource}
-                    folder={folders.find((folder) => folder.id === resource.folderId)}
-                    onToggleFavorite={onToggleFavorite}
-                    onOpen={onOpenResource}
-                    onRemove={
-                      isCollection && currentCollection
-                        ? (id) => onRemoveFromCollection(currentCollection.id, id)
-                        : undefined
-                    }
-                    index={index}
+                    folder={folderById.get(resource.folderId)}
+                    age={timeAgo(resource.createdAt)}
+                    variant={view}
+                    {...cardActions}
                   />
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {visible.map((resource, index) => (
-                  <div key={resource.id} draggable onDragStart={(event) => {
-                    event.dataTransfer.effectAllowed = 'move';
-                    event.dataTransfer.setData('text/arcivo-resource', resource.id);
-                    event.dataTransfer.setData('text/plain', resource.id);
-                  }}>
-                  <ResourceCard
-                    resource={resource}
-                    folder={folders.find((folder) => folder.id === resource.folderId)}
-                    onToggleFavorite={onToggleFavorite}
-                    onOpen={onOpenResource}
-                    onRemove={
-                      isCollection && currentCollection
-                        ? (id) => onRemoveFromCollection(currentCollection.id, id)
-                        : undefined
-                    }
-                    variant="list"
-                    index={index}
-                  />
-                  </div>
-                ))}
-              </div>
-            )
+                </div>
+              ))}
+            </div>
           ) : (
             <FinderEmpty
               icon={hasNarrowing ? Search : location.type === 'smart' && location.id === 'liked' ? Star : location.type === 'collection' ? Layers : Sparkles}
@@ -1156,11 +1218,20 @@ export function Finder({
               body={
                 hasNarrowing
                   ? 'Try a shorter word, a different tag, or clear the filters. Search looks through titles, tags, notes and URLs.'
-                  : emptyCopy(location)
+                  : currentCollection?.rules ? 'Edit the rules or archive a matching save.' : emptyCopy(location)
               }
               actionLabel={hasNarrowing ? 'Clear search' : 'New Save'}
               onAction={() => (hasNarrowing ? clearAll() : onNewSave(currentFolder?.id))}
             />
+          )}
+          {hasMore && (
+            <button
+              type="button"
+              ref={moreButton}
+              className="mt-3 w-full rounded-lg py-2 text-xs font-medium text-app-accent hover:bg-app-accent/10"
+              onClick={() => setLimit(limit + RESULT_BATCH)}>
+              Show more
+            </button>
           )}
         </div>
 
@@ -1258,7 +1329,8 @@ function SidebarRow({
       onDrop={onDrop}
       onContextMenu={onContextMenu}
       style={color ? ({ '--row-color': color } as CSSProperties) : undefined}
-      className={`flex w-full items-center gap-2 rounded-lg px-2 py-[5px] text-left text-[11.5px] font-medium transition-colors ${
+      aria-current={active ? 'page' : undefined}
+      className={`finder-row flex w-full items-center gap-2 rounded-lg px-2 py-[5px] text-left text-[11.5px] font-medium transition-colors ${
         dropActive ? 'bg-app-accent/20 ring-1 ring-app-accent/50 text-app-accent' :
         active
           ? 'bg-app-accent/12 text-app-accent'

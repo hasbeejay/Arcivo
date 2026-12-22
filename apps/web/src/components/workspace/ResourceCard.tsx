@@ -1,12 +1,12 @@
+import { ItemMenuButton } from '../../desktop/ItemMenu';
+import { FridayButton } from '../../desktop/Friday';
 import { ResourceCover } from './ResourceCover';
-import { forwardRef, type KeyboardEvent } from 'react';
-import { motion } from 'motion/react';
+import { memo, type KeyboardEvent } from 'react';
 import { ArrowUpRight, Folder as FolderIcon, ShieldCheck, Star, StickyNote, X } from 'lucide-react';
 import {
   kindMeta,
   resourceTimeLabel,
   safeHostname,
-  timeAgo,
   type WorkspaceFolder,
   type WorkspaceResource,
 } from '../../data/workspace';
@@ -18,7 +18,7 @@ interface ResourceCardProps {
   onOpen: (id: string) => void;
   onRemove?: (id: string) => void;
   variant?: 'grid' | 'list';
-  index?: number;
+  age: string;
 }
 
 function cardKeyActivate(event: KeyboardEvent<HTMLElement>, action: () => void) {
@@ -69,54 +69,32 @@ function FavoriteButton({
       aria-label={resource.isFavorite ? `Remove ${resource.title} from favorites` : `Add ${resource.title} to favorites`}
       aria-pressed={resource.isFavorite}
       className={`rounded-lg p-1.5 transition-colors ${tone === 'overlay' ? 'bg-black/30' : ''} ${surface} ${className}`}>
-      <motion.span className="block" initial={false}
-        animate={resource.isFavorite ? { scale: [1, 1.4, 1], rotate: [0, -18, 0] } : { scale: 1, rotate: 0 }}
-        transition={{ duration: 0.35 }}>
+      <span className="favorite-star block">
         <Star className={`h-3.5 w-3.5 ${star}`} />
-      </motion.span>
+      </span>
     </button>
   );
 }
 
-export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function ResourceCard(
-  { resource, folder, onToggleFavorite, onOpen, onRemove, variant = 'grid', index = 0 },
-  ref,
+export const ResourceCard = memo(function ResourceCard(
+  { resource, folder, onToggleFavorite, onOpen, onRemove, variant = 'grid', age }: ResourceCardProps,
 ) {
   const meta = kindMeta[resource.kind];
-  const Icon = meta.icon;
   const host = safeHostname(resource.url);
   const open = () => onOpen(resource.id);
 
   if (variant === 'list') {
     return (
-      <motion.article
-        ref={ref}
-        layout
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.98 }}
-        transition={{ duration: 0.22, delay: Math.min(index * 0.025, 0.2), ease: [0.16, 1, 0.3, 1] }}
+      <article
+        data-arcivo-save={resource.id}
         role="button"
         tabIndex={0}
         onClick={open}
         onKeyDown={(event) => cardKeyActivate(event, open)}
-        className="group flex cursor-pointer items-center gap-3 rounded-2xl border border-app-border/10 bg-app-card/85 p-3 transition-colors hover:border-app-accent/30 hover:bg-app-card/70 sm:gap-4 sm:p-4">
+        className="finder-card finder-list group flex cursor-pointer items-center gap-3 rounded-2xl border border-app-border/10 bg-app-card/85 p-3 sm:gap-4 sm:p-4">
         <span
           className={`relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-tr text-white shadow-md sm:h-14 sm:w-14 ${meta.gradient}`}>
-          {resource.thumbnailUrl && (
-            <img
-              src={resource.thumbnailUrl}
-              alt=""
-              referrerPolicy="no-referrer"
-              onError={(event) => {
-                event.currentTarget.style.display = 'none';
-              }}
-              className="absolute inset-0 h-full w-full object-cover"
-            />
-          )}
-          {resource.thumbnailUrl && <span className="absolute inset-0 bg-black/25" />}
-          <span className="bg-dots absolute inset-0 opacity-20" />
-          <Icon className="relative h-5 w-5 sm:h-6 sm:w-6" />
+          <ResourceCover resource={resource} small />
         </span>
 
         <div className="min-w-0 flex-1">
@@ -131,7 +109,7 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
             <span className="flex items-center gap-1 font-mono">
               {resource.faviconUrl && (
                 <img
-                  src={resource.faviconUrl}
+                  loading="lazy" decoding="async" src={resource.faviconUrl}
                   alt=""
                   referrerPolicy="no-referrer"
                   onError={(event) => {
@@ -140,7 +118,7 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
                   className="h-2.5 w-2.5 rounded-sm"
                 />
               )}
-              {resource.siteName || host}
+              <span className="truncate">{resource.siteName || host}</span>
             </span>
             {resource.author && (
               <span className="max-w-[120px] truncate">· {resource.author}</span>
@@ -151,7 +129,7 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
                 {folder.name}
               </span>
             )}
-            <span>{timeAgo(resource.createdAt)}</span>
+            <span>{age}</span>
             <span className="hidden sm:inline">
               {resourceTimeLabel(resource.kind, resource.readingMinutes, resource.durationMinutes)}
             </span>
@@ -168,7 +146,9 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
               </span>
             ))}
           </div>
+          <FridayButton small target={{ type: 'save', id: resource.id, title: resource.title }}/>
           <FavoriteButton resource={resource} onToggleFavorite={onToggleFavorite} tone="plain" />
+          <ItemMenuButton title={resource.title} />
           {onRemove && (
             <button
               type="button"
@@ -191,27 +171,22 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
             <ArrowUpRight className="h-4 w-4" />
           </a>
         </div>
-      </motion.article>
+      </article>
     );
   }
 
   return (
-    <motion.article
-      ref={ref}
-      layout
-      initial={{ opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.97 }}
-      transition={{ duration: 0.28, delay: Math.min(index * 0.035, 0.28), ease: [0.16, 1, 0.3, 1] }}
+    <article
+      data-arcivo-save={resource.id}
       role="button"
       tabIndex={0}
       onClick={open}
       onKeyDown={(event) => cardKeyActivate(event, open)}
-      className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-app-border/10 bg-app-card/85 transition-[transform,border-color,background-color,box-shadow] duration-300 hover:-translate-y-0.5 hover:border-app-accent/30 hover:bg-app-card/70 hover:shadow-xl hover:shadow-brand-berry-600/10">
-      <div className={`relative h-36 overflow-hidden bg-gradient-to-tr p-3.5 ${meta.gradient}`}>
+      className="finder-card finder-grid group flex h-full min-w-0 cursor-pointer flex-col rounded-2xl border border-app-border/10 bg-app-card/85">
+      <div className={`card-preview relative aspect-video min-h-36 shrink-0 overflow-hidden rounded-t-[15px] bg-gradient-to-tr p-3.5 ${meta.gradient}`}>
         <ResourceCover resource={resource} />
         <div className="relative flex items-start justify-between">
-          <span className="rounded-md border border-white/20 bg-black/25 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white">
+          <span className="card-kind min-w-0 truncate rounded-md border border-white/20 bg-black/40 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white">
             {meta.label}
           </span>
           <span className="flex items-center gap-1">
@@ -227,15 +202,17 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
+            <FridayButton small target={{ type: 'save', id: resource.id, title: resource.title }}/>
             <FavoriteButton resource={resource} onToggleFavorite={onToggleFavorite} />
+            <ItemMenuButton title={resource.title} />
           </span>
         </div>
 
         <div className="absolute inset-x-3.5 bottom-3 flex items-center justify-between">
-          <span className="flex items-center gap-1 rounded-md border border-white/15 bg-black/25 px-1.5 py-0.5 font-mono text-[9px] text-white/90">
+          <span className="flex min-w-0 items-center gap-1 rounded-md border border-white/15 bg-black/45 px-1.5 py-0.5 font-mono text-[9px] text-white/90">
             {resource.faviconUrl && (
               <img
-                src={resource.faviconUrl}
+                loading="lazy" decoding="async" src={resource.faviconUrl}
                 alt=""
                 referrerPolicy="no-referrer"
                 onError={(event) => {
@@ -244,7 +221,7 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
                 className="h-2.5 w-2.5 rounded-sm"
               />
             )}
-            {resource.siteName || host}
+            <span className="truncate">{resource.siteName || host}</span>
           </span>
           {resource.hasSnapshot && (
             <span
@@ -288,17 +265,17 @@ export const ResourceCard = forwardRef<HTMLElement, ResourceCardProps>(function 
                 <span className="text-app-subtle/60">·</span>
               </>
             )}
-            <span className="shrink-0">{timeAgo(resource.createdAt)}</span>
+            <span className="shrink-0">{age}</span>
             <span className="shrink-0 text-app-subtle/60">·</span>
             <span className="truncate">
               {resourceTimeLabel(resource.kind, resource.readingMinutes, resource.durationMinutes)}
             </span>
           </span>
-          <span className="flex items-center gap-1 font-medium text-app-accent opacity-0 transition-opacity group-hover:opacity-100">
+          <span className="card-details ml-1 flex shrink-0 items-center gap-1 font-semibold text-app-accent">
             Details <ArrowUpRight className="h-3 w-3" />
           </span>
         </div>
       </div>
-    </motion.article>
+    </article>
   );
 });

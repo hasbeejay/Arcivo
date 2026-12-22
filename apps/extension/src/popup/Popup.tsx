@@ -1,3 +1,4 @@
+import { captureTabPreview } from '../lib/capture';
 import { useEffect, useState } from 'react';
 import {
   Bookmark,
@@ -89,6 +90,8 @@ export default function Popup() {
   const [preview, setPreview] = useState<ResourcePreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [tabPreview, setTabPreview] = useState('');
+  const [capturing, setCapturing] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   const [savedResource, setSavedResource] = useState<SavedResource | null>(null);
 
@@ -212,6 +215,7 @@ export default function Popup() {
   };
 
   const clearPreviewState = () => {
+    setTabPreview('');
     setPreview(null);
     setPreviewError(null);
     setImageFailed(false);
@@ -247,6 +251,7 @@ export default function Popup() {
     const normalized = normalizeUrlInput(urlInput);
     const activeTabUrl = sameUrl(normalized, tabInfo.url) ? tabInfo.url : '';
     const hints = activeTabUrl ? pageHints : undefined;
+    setPreview(null);
 
     const timer = window.setTimeout(async () => {
       setPreviewLoading(true);
@@ -293,7 +298,21 @@ export default function Popup() {
     }
   };
 
+  const capture = async () => {
+    if (tabInfo.id === undefined) return;
+    setCapturing(true);
+    setArchiveError(null);
+    try {
+      setTabPreview(await captureTabPreview(tabInfo.id, tabInfo.url));
+    } catch {
+      setArchiveError('Could not capture the visible tab. Reopen the popup or save the link without a screenshot.');
+    } finally {
+      setCapturing(false);
+    }
+  };
+
   const handleSignOut = async () => {
+    setTabPreview('');
     await signOut();
     setSession(null);
     setAuthError(null);
@@ -316,6 +335,7 @@ export default function Popup() {
       const activeTabUrl = sameUrl(normalized, tabInfo.url) ? tabInfo.url : '';
       const saved = await saveResource(session.token, {
         url: normalized,
+        ...(tabPreview && normalized === tabInfo.url ? { tabPreview } : {}),
         folderId: selectedFolder || undefined,
         tags: tags
           .split(',')
@@ -379,6 +399,7 @@ export default function Popup() {
 
   const PreviewIcon = kindIcon(preview?.kind || preview?.resourceType);
   const activeTabSelected = Boolean(tabInfo.url && sameUrl(urlInput, tabInfo.url));
+  const artwork = tabPreview || (!imageFailed ? preview?.thumbnailUrl : null);
   const metadataTitle =
     preview?.title ||
     (previewLoading
@@ -457,6 +478,7 @@ export default function Popup() {
           <Globe className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-brand-ink-400" />
           <input
             id="archive-link"
+            disabled={capturing || loading}
             type="text"
             value={urlInput}
             onChange={(event) => handleUrlChange(event.target.value)}
@@ -469,24 +491,31 @@ export default function Popup() {
         </p>
       </div>
 
+      {tabInfo.id !== undefined && normalizeUrlInput(urlInput) === tabInfo.url && isValidHttpUrl(tabInfo.url) && !savedResource && (
+        <button type="button" disabled={capturing || loading}
+          onClick={() => tabPreview ? setTabPreview('') : void capture()}
+          className="text-[11px] font-semibold text-brand-coral-300 hover:underline disabled:opacity-60">
+          {capturing ? 'Capturing…' : tabPreview ? 'Remove screenshot' : 'Use visible tab screenshot as preview'}
+        </button>
+      )}
       {/* Metadata preview card */}
       <div className="overflow-hidden rounded-xl border border-white/10 bg-white/5">
-        {preview?.thumbnailUrl && !imageFailed ? (
+        {artwork ? (
           <div className="relative h-32 w-full overflow-hidden bg-brand-ink-800">
             <img
-              src={preview.thumbnailUrl}
+              src={artwork}
               alt=""
               referrerPolicy="no-referrer"
               onError={() => setImageFailed(true)}
-              className="h-full w-full object-cover"
+              className="h-full w-full object-contain"
             />
             <span className="absolute left-2 top-2 rounded-md border border-white/20 bg-black/45 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white backdrop-blur-sm">
-              {kindLabel(preview.kind, preview.resourceType)}
+              {tabPreview ? 'Screenshot' : kindLabel(preview?.kind, preview?.resourceType)}
             </span>
           </div>
         ) : null}
         <div className="flex items-start gap-2.5 p-3">
-          {!preview?.thumbnailUrl || imageFailed ? (
+          {!artwork ? (
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr from-brand-berry-600 to-brand-coral-500 text-white">
               {previewLoading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -549,6 +578,9 @@ export default function Popup() {
             )}
           </div>
         </div>
+        {preview?.duplicate && (
+          <p className="px-3 py-2 text-xs text-brand-coral-300" role="status">Already archived in {preview.duplicate.folder} · {preview.duplicate.title}</p>
+        )}
         {previewError && (
           <p className="border-t border-white/10 px-3 py-2 text-[10px] leading-relaxed text-brand-coral-300">
             {previewError}
@@ -624,7 +656,7 @@ export default function Popup() {
       )}
       <button
         onClick={() => void handleArchive()}
-        disabled={loading || Boolean(savedResource)}
+        disabled={capturing || loading || Boolean(savedResource || preview?.duplicate)}
         className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-lg transition-all ${
           savedResource
             ? 'bg-brand-sage-600 text-white'
@@ -634,7 +666,7 @@ export default function Popup() {
           <>
             <Check className="h-4 w-4" /> Saved to Arcivo!
           </>
-        ) : loading ? (
+        ) : preview?.duplicate ? 'Already archived' : loading ? (
           <>
             <Loader2 className="h-4 w-4 animate-spin" /> Fetching metadata & archiving…
           </>

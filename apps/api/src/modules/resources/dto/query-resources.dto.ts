@@ -31,6 +31,13 @@ function toTagList(value: unknown): unknown {
 
 export class QueryResourcesDto {
   @IsOptional()
+  @Transform(({ value }) => Number(value))
+  @IsInt()
+  @Min(0)
+  @Max(1000000)
+  offset?: number;
+
+  @IsOptional()
   @IsString()
   @MaxLength(120)
   q?: string;

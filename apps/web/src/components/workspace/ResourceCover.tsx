@@ -1,62 +1,138 @@
-import { useState } from 'react';
-import { kindMeta, type WorkspaceResource } from '../../data/workspace';
+import { useEffect, useRef, useState } from 'react';
+import { safeHostname, type WorkspaceResource } from '../../data/workspace';
+import { api } from '../../lib/api';
 
-export function ResourceCover({ resource }: { resource: WorkspaceResource }) {
-  const [failed, setFailed] = useState('');
-  const { thumbnailUrl, kind } = resource;
-  const art = thumbnailUrl && thumbnailUrl !== failed;
-  const Icon = kindMeta[kind].icon;
-  const sleeve = kind === 'music' || kind === 'book';
+// A grid, list and drawer can show the same save. Share repairs and limit
+// concurrent scraping when opening a large archive with older entries.
+const repairs = new Map<string, { expires: number; result: Promise<string | null> }>();
+const waiting: Array<() => void> = [];
+let running = 0;
+
+function repair(id: string, previous: string | null) {
+  const key = id + ':' + (previous ?? '');
+  const hit = repairs.get(key);
+  if (hit && hit.expires > Date.now()) return hit.result;
+  const result = new Promise<string | null>((resolve) => {
+    const run = async () => {
+      running++;
+      try {
+        const { data } = await api.post<{ thumbnailUrl: string | null }>(
+          `/resources/${id}/refresh-preview`,
+        );
+        resolve(data.thumbnailUrl);
+      } catch {
+        resolve(null);
+      } finally {
+        running--;
+        waiting.shift()?.();
+      }
+    };
+    if (running < 3) void run();
+    else waiting.push(run);
+  });
+  if (repairs.size >= 300) repairs.delete(repairs.keys().next().value!);
+  repairs.set(key, { result, expires: Date.now() + 300000 });
+  return result;
+}
+
+type Props = { resource: WorkspaceResource; small?: boolean };
+
+export function ResourceCover({ resource, small }: Props) {
+  return <Cover key={resource.id + ':' + resource.thumbnailUrl} resource={resource} small={small} />;
+}
+
+function Cover({ resource, small }: Props) {
+  const host = safeHostname(resource.url);
+  const original = resource.thumbnailUrl ?? null;
+  const [image, setImage] = useState(original);
+  const [exhausted, setExhausted] = useState(false);
+  const [iconFailed, setIconFailed] = useState(false);
+  const failImage = () => {
+    const retry = image === original && !original?.startsWith('data:');
+    setWaiting(retry);
+    setExhausted(!retry);
+    setImage(null);
+  };
+  const [portrait, setPortrait] = useState(resource.kind === 'book' || resource.kind === 'music');
+  const [waitingForImage, setWaiting] = useState(!image);
+  const root = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (image || exhausted || !root.current) return;
+    let cancelled = false;
+    const load = async () => {
+      const next = await repair(resource.id, original);
+      if (cancelled) return;
+      if (next && next !== original) setImage(next);
+      setWaiting(false);
+    };
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        observer.disconnect();
+        void load();
+      }
+    });
+    observer.observe(root.current);
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [image, exhausted, original, resource.id]);
 
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-      {art && (
-        <img
-          src={thumbnailUrl}
-          alt=""
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onError={() => setFailed(thumbnailUrl)}
-          className={`absolute inset-0 h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-700 ${sleeve ? 'scale-125 opacity-60 blur-lg' : 'group-hover:scale-105'}`}
-        />
+    <span
+      ref={root}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden bg-app-bg">
+      {image ? (
+        <>
+          {portrait && !small && (
+            <img
+              src={image}
+              loading="lazy" decoding="async"
+              alt=""
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 h-full w-full scale-125 object-cover opacity-40 blur-xl"
+            />
+          )}
+          <img
+            src={image}
+            alt=""
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            decoding="async"
+            onLoad={({ currentTarget: img }) => {
+              if (img.naturalWidth < 8 || img.naturalHeight < 8) failImage();
+              else setPortrait(img.naturalWidth / img.naturalHeight < 1.2);
+            }}
+            onError={failImage}
+            className={`relative h-full w-full card-image ${portrait ? 'object-contain' : 'object-cover object-top'}`}
+          />
+        </>
+      ) : (
+        <span
+          className={`flex max-w-full items-center gap-3 ${small ? '' : 'px-6'} ${waitingForImage ? 'motion-safe:animate-pulse' : ''}`}>
+          {resource.faviconUrl && !iconFailed ? (
+            <img
+              src={resource.faviconUrl}
+              loading="lazy" decoding="async"
+              referrerPolicy="no-referrer"
+              alt=""
+              onError={() => setIconFailed(true)}
+              className="h-6 w-6 shrink-0 rounded-md"
+            />
+          ) : (
+            small && <span className="font-semibold uppercase text-app-muted">{host.slice(0, 2)}</span>
+          )}
+          {!small && (
+            <span className="line-clamp-2 break-words text-[13px] font-semibold leading-5 text-app-text">
+              {resource.author || resource.siteName || host}
+            </span>
+          )}
+        </span>
       )}
-      {(!art || sleeve) && (
-        <div className="absolute inset-0">
-          <svg viewBox="0 0 400 160" preserveAspectRatio="none" className="h-full w-full text-white/30">
-            {Array.from({ length: 19 }, (_, i) => (
-              <path
-                key={i}
-                d={`M-10 ${45 + i * 8} C140 ${220 - i * 3}, 210 ${-105 + i * 10}, 410 ${12 + i * 9}`}
-                stroke="currentColor"
-                strokeWidth=".8"
-                fill="none"
-              />
-            ))}
-          </svg>
-          <div className="absolute inset-0 flex items-center justify-center">
-            {kind === 'music' && (
-              <span className="absolute left-[48%] aspect-square h-[72%] rounded-full bg-[repeating-radial-gradient(#25232b_0px,#111018_2px,#37323b_3px)] shadow-lg motion-safe:transition-transform motion-safe:duration-700 group-hover:translate-x-2 group-hover:rotate-45">
-                <span className="absolute inset-[34%] rounded-full border-[5px] border-white/20 bg-brand-coral-500" />
-              </span>
-            )}
-            <div
-              className={`relative flex items-center justify-center overflow-hidden border border-white/30 bg-black/20 text-white shadow-xl backdrop-blur-md motion-safe:transition-transform motion-safe:duration-500 group-hover:rotate-0 ${kind === 'music' ? 'h-[78%] aspect-square -translate-x-[22%] -rotate-6 rounded' : kind === 'book' ? 'h-[78%] aspect-[2/3] -rotate-6 rounded-sm' : 'aspect-square h-[52%] rotate-6 rounded-2xl'}`}>
-              {art ? (
-                <img
-                  src={thumbnailUrl}
-                  alt=""
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <Icon className="h-1/2 w-1/2" strokeWidth={1.4} />
-              )}
-            </div>
-          </div>
-        </div>
+      {!small && (
+        <span className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/25" />
       )}
-      <span className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/20" />
-    </div>
+    </span>
   );
 }

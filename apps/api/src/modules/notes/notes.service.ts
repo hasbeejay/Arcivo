@@ -1,3 +1,4 @@
+import { noteTitle } from './note-title.js';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -43,7 +44,7 @@ export class NotesService {
     const note = await this.prisma.note.create({
       data: {
         userId,
-        title: dto.title?.trim() || 'Untitled note',
+        title: dto.title?.trim() || noteTitle(dto.contentMarkdown ?? ''),
         contentMarkdown: dto.contentMarkdown ?? '',
         resourceId: dto.resourceId ?? null,
       },
@@ -56,16 +57,20 @@ export class NotesService {
   async update(userId: string, id: string, dto: UpdateNoteDto) {
     const existing = await this.prisma.note.findFirst({
       where: { id, userId },
-      select: { id: true },
+      select: { id: true, title: true, contentMarkdown: true },
     });
     if (!existing) throw new NotFoundException('Note not found.');
 
     if (dto.resourceId) await this.assertResource(userId, dto.resourceId);
 
+    const title = (dto.title ?? existing.title).trim();
+    const autoTitle = !title || title === 'Untitled note';
     const note = await this.prisma.note.update({
       where: { id },
       data: {
-        ...(dto.title !== undefined ? { title: dto.title.trim() || 'Untitled note' } : {}),
+        ...(autoTitle
+          ? { title: noteTitle(dto.contentMarkdown ?? existing.contentMarkdown) }
+          : dto.title !== undefined ? { title } : {}),
         ...(dto.contentMarkdown !== undefined ? { contentMarkdown: dto.contentMarkdown } : {}),
         ...(dto.resourceId !== undefined ? { resourceId: dto.resourceId } : {}),
       },

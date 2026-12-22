@@ -1,0 +1,226 @@
+.workspace-tool {
+  width: min(410px, 94vw);
+  max-height: 88dvh;
+  margin: auto;
+  padding: 20px;
+  color: rgb(var(--app-text));
+  background: rgb(var(--app-panel));
+  border: 1px solid rgb(var(--app-border) / 0.16);
+  border-radius: 24px;
+  box-shadow: 0 20px 75px -16px #15183366;
+  font-size: 13px;
+  user-select: text;
+}
+.workspace-tool[open],
+.rule-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.workspace-tool::backdrop {
+  background: #11182552;
+}
+.workspace-tool button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.workspace-tool :is(input:not([type="checkbox"]), select) {
+  background: rgb(var(--app-card));
+  color: inherit;
+  border-radius: 10px;
+  border: 1px solid rgb(var(--app-border) / 0.15);
+  min-width: 0;
+  padding: 9px 11px;
+}
+.workspace-tool small,
+.rule-editor p {
+  color: rgb(var(--app-muted));
+  font-size: 11px;
+}
+.workspace-tool [role="alert"] {
+  color: rgb(var(--app-accent-strong));
+}
+.rule-editor label,
+.tool-head,
+.friday-title,
+.friday-question {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tool-head {
+  justify-content: space-between;
+  font-size: 16px;
+}
+.rule-editor label :is(select, input:not([type="checkbox"])) {
+  margin-left: auto;
+  width: 68%;
+}
+.tool-primary,
+.friday-question button {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #5145ba;
+  color: white;
+  font-weight: 600;
+}
+.friday-launch,
+.finder-discovery button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 10px;
+  background: rgb(var(--app-accent) / 0.09);
+  color: rgb(var(--app-accent-strong));
+  white-space: nowrap;
+}
+.friday-launch:hover,
+.finder-discovery button:hover {
+  background: rgb(var(--app-accent) / 0.18);
+}
+.finder-grid .friday-launch {
+  color: white;
+  background: #291c4cbf;
+  padding: 7px;
+}
+.friday-cloud {
+  position: fixed;
+  inset: auto 3vw 9vh auto;
+  margin: 0;
+  width: min(380px, 94vw);
+  border-radius: 30px 30px 8px 30px;
+  background:
+    radial-gradient(ellipse at 15% 0%, #9281ff30, transparent 60%),
+    radial-gradient(ellipse at 100% 10%, #56d9ed26, transparent 60%),
+    rgb(var(--app-panel));
+}
+.friday-cloud::backdrop {
+  background: #13244219;
+}
+.friday-cloud .tool-head {
+  font-size: 12px;
+  letter-spacing: 0.2em;
+}
+.friday-title svg {
+  color: #9382f4;
+  flex-shrink: 0;
+}
+.friday-title button {
+  margin-left: auto;
+}
+.friday-cloud.expanded {
+  width: min(530px, 94vw);
+  height: min(680px, 86dvh);
+}
+.friday-log {
+  overflow: auto;
+  min-height: 60px;
+  max-height: 34vh;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.expanded .friday-log {
+  flex: 1;
+  max-height: none;
+}
+.friday-log p {
+  white-space: pre-wrap;
+  margin: 5px 0 12px;
+}
+.friday-log [data-from="You"] {
+  background: #6457cd;
+  color: white;
+  border-radius: 16px 16px 4px 16px;
+  padding: 9px 13px;
+  margin-left: auto;
+  width: fit-content;
+  max-width: 85%;
+}
+.friday-question input {
+  flex: 1;
+}
+.graph-panel {
+  width: min(720px, 95vw);
+}
+.graph-sky {
+  position: relative;
+  height: min(420px, 52dvh);
+  flex-shrink: 0;
+  border-radius: 18px;
+  background:
+    radial-gradient(#ffffff1a 1px, transparent 1px) 0 0/18px 18px,
+    #14192c;
+  color: #889acc;
+}
+.graph-sky button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 27%;
+  max-width: 155px;
+  padding: 6px;
+  border: 1px solid currentColor;
+  color: #96d8ff;
+  border-radius: 13px;
+  background: #20293e;
+  font-size: 12px;
+}
+.graph-sky [data-kind="Note"] {
+  color: #ffd391;
+}
+.graph-sky [data-kind="Tag"] {
+  color: #b4ffa9;
+}
+.graph-sky button:is(:hover, [aria-pressed="true"]) {
+  box-shadow: 0 0 18px -6px currentColor;
+  background: #313857;
+}
+.graph-sky small {
+  color: inherit;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.graph-results {
+  max-height: 130px;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.graph-results button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 5px;
+}
+.graph-results button:hover {
+  background: rgb(var(--app-accent) / 0.1);
+}
+.graph-results:empty::before {
+  content: "No matching nodes";
+}
+@media (prefers-reduced-motion: no-preference) {
+  .friday-cloud {
+    transition: width 180ms ease;
+    animation: friday-arrive 200ms ease-out;
+  }
+  @keyframes friday-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(9px) scale(0.98);
+    }
+  }
+}
+
+.friday-cloud .tool-head {
+  color: rgb(var(--app-text));
+  padding-left: 40px;
+  min-height: 30px;
+  background:
+    radial-gradient(circle at 16px 12px, #9583ff 9px, transparent 9.5px),
+    radial-gradient(circle at 8px 18px, #9583ff 7px, transparent 7.5px),
+    radial-gradient(circle at 23px 18px, #9583ff 7px, transparent 7.5px),
+    linear-gradient(#9583ff, #9583ff) 8px 17px / 16px 8px no-repeat;
+}

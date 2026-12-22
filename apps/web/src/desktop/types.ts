@@ -8,7 +8,9 @@ export type FinderLocation =
   | { type: 'collection'; id: string }
   | { type: 'kind'; id: ResourceKind };
 
-export type DesktopApp = 'finder' | 'settings' | 'notes';
+export type DesktopApp = 'finder' | 'settings' | 'notes' | 'friday';
+
+export const appNames = { finder: 'Finder', settings: 'Settings', notes: 'Notes', friday: 'FRIDAY' } as const;
 
 export interface WindowBounds {
   x: number;

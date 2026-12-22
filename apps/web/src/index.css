@@ -590,6 +590,18 @@
     0 0 0 1px rgb(255 255 255 / 0.07) inset;
 }
 
+/* Avoid re-sampling the wallpaper and reflowing the grid on every zoom frame. */
+.desktop-window[data-app="finder"] {
+  background: rgb(var(--app-panel));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: none;
+}
+.desktop-window[data-app="finder"].desktop-window-busy .finder-card {
+  transition: none;
+  box-shadow: none;
+}
+
 .desktop-window-idle {
   box-shadow:
     0 22px 60px -30px rgb(42 54 59 / 0.38),
@@ -682,4 +694,103 @@
   .desktop-window header {
     transition: none !important;
   }
+}
+
+/* The preview has an aspect ratio, so skipping offscreen artwork keeps the row height. */
+.finder-grid .card-preview { content-visibility: auto; }
+.finder-card {
+  position: relative;
+  box-shadow: 0 2px 4px -3px rgb(var(--app-ink) / .18);
+}
+.finder-card:focus-visible,
+.finder-row:focus-visible,
+.finder-tools button:focus-visible,
+.finder-card :is(button, a):focus-visible {
+  outline: 2px solid rgb(var(--app-accent));
+  outline-offset: 2px;
+}
+.finder-search:focus-within {
+  background: rgb(var(--app-card) / .95);
+  box-shadow: 0 0 0 3px rgb(var(--app-accent) / .11);
+  color: rgb(var(--app-accent));
+}
+.finder-search:focus-within > svg { color: inherit; }
+.finder-view { position: relative; isolation: isolate; }
+.finder-view::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 2px auto 2px 2px;
+  width: calc(50% - 3px);
+  border-radius: 6px;
+  background: rgb(var(--app-accent) / .14);
+  box-shadow: inset 0 0 0 1px rgb(var(--app-accent) / .10);
+}
+.finder-view[data-view='list']::before { transform: translateX(calc(100% + 2px)); }
+.finder-row[aria-current] > span:last-child {
+  padding-inline: 5px;
+  border-radius: 8px;
+  background: rgb(var(--app-card) / .65);
+}
+.finder-card .card-details { opacity: .82; }
+.finder-card .card-kind { box-shadow: inset 0 1px rgb(255 255 255 / .10); }
+.finder-grid button[aria-pressed='true'] {
+  background: #462e16db;
+  color: #ffe393;
+}
+.finder-grid button[aria-pressed='true'] svg { fill: currentColor; }
+@media (hover: hover) and (pointer: fine) {
+  .finder-card .card-details { opacity: 0; }
+  .finder-card:is(:hover, :focus-within) .card-details { opacity: 1; }
+  .finder-card:is(:hover, :focus-visible) {
+    background-color: rgb(var(--app-card));
+    border-color: rgb(var(--app-accent) / .38);
+    box-shadow: 0 10px 22px -12px rgb(var(--app-ink) / .34),
+                0 2px 5px -2px rgb(var(--app-accent) / .14);
+  }
+  .finder-list:hover { box-shadow: inset 3px 0 rgb(var(--app-accent) / .72); }
+  .finder-row:hover > svg { color: var(--row-color, rgb(var(--app-accent))); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .finder-card, .finder-search {
+    transition: transform 180ms cubic-bezier(.2,.75,.25,1), border-color 130ms,
+      background-color 130ms, box-shadow 160ms;
+  }
+  .finder-view::before { transition: transform 180ms cubic-bezier(.2,.85,.25,1); }
+  .finder-card .card-image { transition: transform 270ms cubic-bezier(.2,.7,.25,1); }
+  .finder-card .card-details { transition: opacity 130ms, transform 170ms ease-out; }
+  .finder-card .favorite-star,
+  .finder-card a svg, .finder-row > svg, .finder-tools button > svg,
+  .arcivo-menu [role='menuitem'] > svg {
+    transition: transform 155ms ease-out, color 120ms;
+  }
+  .finder-card button:active .favorite-star,
+  .finder-tools button:active > svg { transform: scale(.85); }
+  .finder-tools [role='dialog'], .arcivo-menu {
+    animation: finder-pop 130ms cubic-bezier(.2,.75,.25,1);
+    transform-origin: top right;
+  }
+  .arcivo-menu { transform-origin: top left; }
+  @media (hover: hover) and (pointer: fine) {
+    .finder-grid:hover, .finder-note:hover { transform: translateY(-3px); }
+    /* Keep the bottom edge clickable as the surface lifts under the pointer. */
+    :is(.finder-grid, .finder-note):hover::after {
+      content: '';
+      position: absolute;
+      inset: 100% 0 auto;
+      height: 4px;
+    }
+    .finder-card:is(:hover, :focus-within) .card-image { transform: scale(1.045); }
+    .finder-card:not(:hover, :focus-within) .card-details { transform: translate(-4px, 3px); }
+    .finder-card button:hover .favorite-star { transform: rotate(-12deg) scale(1.18); }
+    .finder-card button:active:hover .favorite-star { transform: scale(.88); }
+    .finder-card a:hover svg { transform: translate(1px, -1px); }
+    .finder-row:hover > svg, .arcivo-menu [role='menuitem']:hover > svg { transform: translateX(2px); }
+    .finder-tools button:not(:active):hover > svg { transform: scale(1.09); }
+  }
+}
+@keyframes finder-pop {
+  from { opacity: 0; transform: translateY(-3px) scale(.98); }
+  to { opacity: 1; transform: none; }
 }

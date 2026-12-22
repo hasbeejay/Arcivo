@@ -208,10 +208,29 @@ export function parseHtmlMetadata(html: string, baseUrl: string): ParsedPageMeta
     1200,
   );
 
-  const imageCandidate =
-    meta('og:image:secure_url', 'og:image:url', 'og:image', 'twitter:image', 'twitter:image:src') ??
-    jsonLd.thumbnailUrl;
-  const thumbnailUrl = resolveHttpUrl(imageCandidate, baseUrl);
+  const base = resolveHttpUrl($('base[href]').first().attr('href'), baseUrl) ?? baseUrl;
+  const candidates = [
+    ...['og:image:secure_url', 'og:image:url', 'og:image', 'twitter:image', 'twitter:image:src', 'image', 'thumbnailUrl']
+      .flatMap(key => $('meta[property="' + key + '"],meta[name="' + key + '"],meta[itemprop="' + key + '"]')
+        .map((_, el) => $(el).attr('content') ?? '').get()),
+    jsonLd.thumbnailUrl,
+    $('link[rel="image_src"],link[itemprop="image"]').first().attr('href'),
+    $('video[poster]').first().attr('poster'),
+  ];
+  // Prefer editorial images over navigation, tracking pixels and author portraits.
+  $('article img, main img, figure img, img[itemprop="image"], img[fetchpriority="high"]').slice(0, 32).each((_, el) => {
+    const img = $(el);
+    if (img.closest('nav, footer, aside, [hidden], [aria-hidden="true"]').length) return;
+    const width = parseInt(img.attr('width') ?? '', 10);
+    const height = parseInt(img.attr('height') ?? '', 10);
+    if (width < 160 || height < 90 || /avatar|logo|icon|badge|pixel|sprite/i.test(img.attr('class') ?? '')) return;
+    const srcset = img.attr('data-srcset') ?? img.attr('srcset');
+    const sources = srcset?.split(',').map(part => part.trim().split(/\s+/))
+      .sort((a, b) => parseFloat(b[1]) - parseFloat(a[1])) ?? [];
+    candidates.push(img.attr('data-src'), img.attr('data-original'), sources[0]?.[0], img.attr('src'));
+  });
+  const thumbnailUrl = candidates.map(value => resolveHttpUrl(value, base))
+    .find(url => url && !/(?:^|[\/_.-])(?:logo|favicon|avatar|pixel|placeholder|spacer|sprite)(?:[\/_.-]|$)/i.test(new URL(url).pathname));
 
   const faviconHref =
     $('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]')

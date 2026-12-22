@@ -29,6 +29,7 @@ export interface SaveDraft {
 }
 
 interface SaveModalProps {
+  onExisting?: (id: string) => void;
   open: boolean;
   folders: WorkspaceFolder[];
   defaultFolderId: string | null;
@@ -42,9 +43,10 @@ function normalizeUrl(value: string): string {
   return /^https?:\/\//i.test(value) ? value : `https://${value}`;
 }
 
-export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: SaveModalProps) {
+export function SaveModal({ onExisting, open, folders, defaultFolderId, onClose, onSave }: SaveModalProps) {
   const [url, setUrl] = useState('');
-  const [folderId, setFolderId] = useState(defaultFolderId ?? folders[0]?.id ?? '');
+  const [chosenFolder, setFolderId] = useState('');
+  const folderId = folders.some(folder => folder.id === chosenFolder) ? chosenFolder : folders[0]?.id ?? '';
   const [tags, setTags] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -67,10 +69,10 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
     setPreviewLoading(false);
     setPreviewError('');
     setPreviewImageFailed(false);
-    setFolderId(defaultFolderId ?? folders[0]?.id ?? '');
+    setFolderId(defaultFolderId ?? '');
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 220);
     return () => window.clearTimeout(focusTimer);
-  }, [open, defaultFolderId, folders]);
+  }, [open, defaultFolderId]);
 
   useEffect(() => {
     return () => {
@@ -110,6 +112,7 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
       setPreviewError('');
       return;
     }
+    setRemotePreview(null);
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       setPreviewLoading(true);
@@ -138,7 +141,7 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (phase !== 'idle') return;
+    if (phase !== 'idle' || remotePreview?.duplicate) return;
 
     if (!trimmedUrl) {
       setError('Paste a link to archive.');
@@ -271,8 +274,17 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
                 </div>
 
                 <AnimatePresence initial={false}>
+                  {remotePreview?.duplicate && (
+                    <div key="duplicate" role="status" className="rounded-xl bg-app-accent/10 p-3 text-xs text-app-text">
+                      Already archived in {remotePreview.duplicate.folder} · {remotePreview.duplicate.title}
+                      <button type="button" className="ml-2 font-bold text-app-accent" onClick={() => {
+                        onClose();
+                        onExisting?.(remotePreview.duplicate!.id);
+                      }}>Open existing save</button>
+                    </div>
+                  )}
                   {host && previewMeta && (
-                    <motion.div
+                    <motion.div key="preview"
                       initial={{ opacity: 0, y: -6, height: 0 }}
                       animate={{ opacity: 1, y: 0, height: 'auto' }}
                       exit={{ opacity: 0, y: -6, height: 0 }}
@@ -285,7 +297,7 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
                               alt=""
                               referrerPolicy="no-referrer"
                               onError={() => setPreviewImageFailed(true)}
-                              className="h-full w-full object-cover"
+                              className="h-full w-full object-contain"
                             />
                             <span className="absolute left-2.5 top-2.5 rounded-md border border-white/20 bg-black/45 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white backdrop-blur-sm">
                               {previewMeta.label}
@@ -347,7 +359,7 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
                               )}
                               {remotePreview && !previewLoading && (
                                 <span className="flex items-center gap-1 text-[9px] text-emerald-600 dark:text-emerald-400">
-                                  <Check className="h-2.5 w-2.5" /> Metadata found
+                                  <Check className="h-2.5 w-2.5" /> {remotePreview.thumbnailUrl && !previewImageFailed ? 'Image preview' : remotePreview.source === 'fallback' ? 'Link only' : 'Text preview'}
                                 </span>
                               )}
                             </div>
@@ -411,9 +423,14 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
                     rows={2}
                     value={note}
                     onChange={(event) => setNote(event.target.value)}
-                    placeholder="Why is this worth keeping?"
+                    placeholder="What do you want to do with this later?"
                     className="w-full resize-none rounded-xl border border-app-border/10 bg-app-hover/5 px-3 py-2.5 text-[12.5px] text-app-text outline-none transition-all placeholder:text-app-subtle focus:border-app-accent/40 focus:ring-4 focus:ring-app-accent/15"
                   />
+                  {note.trim() && (
+                    <p className="mt-1 text-[11px] text-app-muted">
+                      The first line becomes the title in Notes. You can rename it there.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -431,7 +448,7 @@ export function SaveModal({ open, folders, defaultFolderId, onClose, onSave }: S
                   </button>
                   <button
                     type="submit"
-                    disabled={phase !== 'idle'}
+                    disabled={phase !== 'idle' || !!remotePreview?.duplicate}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-brand-berry-600 via-brand-berry-500 to-brand-coral-500 px-4 py-2 text-[12px] font-semibold text-white shadow-lg shadow-brand-berry-600/25 transition-all hover:shadow-brand-berry-600/40 disabled:cursor-not-allowed disabled:opacity-90 sm:flex-none">
                     {phase === 'saving' && (
                       <>

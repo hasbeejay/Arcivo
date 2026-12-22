@@ -1,3 +1,4 @@
+import { FridayController } from './modules/friday.controller.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller.js';
@@ -30,7 +31,7 @@ import { TagsModule } from './modules/tags/tags.module.js';
     FavoritesModule,
     SearchModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, FridayController],
   providers: [AppService],
 })
 export class AppModule {}

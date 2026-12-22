@@ -65,6 +65,7 @@ interface ApiTag {
 }
 
 interface ApiCollection {
+  rules?: WorkspaceCollection['rules'];
   id: string;
   name: string;
   description: string | null;
@@ -119,6 +120,7 @@ function toCollection(collection: ApiCollection): WorkspaceCollection {
   const resourceIds = collection.items.map((item) => item.id);
   return {
     id: collection.id,
+    rules: collection.rules,
     name: collection.name,
     description: collection.description ?? '',
     color: collection.color,
@@ -157,11 +159,21 @@ export interface WorkspaceSnapshot {
   collections: WorkspaceCollection[];
 }
 
+async function archivePages() {
+  const rows = new Map<string, ApiResource>();
+  for (let offset = 0; ; offset += 200) {
+    const { data } = await api.get<ApiResource[]>('/resources', { params: { offset, limit: 200 } });
+    const previous = rows.size;
+    for (const resource of data) rows.set(resource.id, resource);
+    if (data.length < 200 || previous === rows.size) return { data: Array.from(rows.values()) };
+  }
+}
+
 export async function fetchWorkspace(): Promise<WorkspaceSnapshot> {
   const [foldersResponse, resourcesResponse, tagsResponse, collectionsResponse] =
     await Promise.all([
       api.get<ApiFolder[]>('/folders'),
-      api.get<ApiResource[]>('/resources'),
+      archivePages(),
       api.get<ApiTag[]>('/tags'),
       api.get<ApiCollection[]>('/collections'),
     ]);
@@ -180,6 +192,7 @@ export async function fetchTags(): Promise<WorkspaceTag[]> {
 }
 
 export interface ResourcePreview {
+  duplicate?: { id: string; title: string; folder: string } | null;
   url: string;
   title: string;
   description: string;
@@ -345,6 +358,7 @@ export async function deleteTag(id: string): Promise<void> {
 }
 
 export interface CreateCollectionInput {
+  rules?: WorkspaceCollection['rules'];
   name: string;
   description?: string;
   color?: string;
@@ -356,12 +370,14 @@ export async function createCollection(input: CreateCollectionInput): Promise<Wo
     name: input.name,
     ...(input.description ? { description: input.description } : {}),
     ...(input.color ? { color: input.color } : {}),
+    ...(input.rules ? { rules: input.rules } : {}),
     ...(input.resourceIds?.length ? { resourceIds: input.resourceIds } : {}),
   });
   return toCollection(data);
 }
 
 export interface UpdateCollectionInput {
+  rules?: WorkspaceCollection['rules'];
   name?: string;
   description?: string;
   color?: string;

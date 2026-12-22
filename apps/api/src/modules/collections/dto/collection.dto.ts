@@ -1,5 +1,10 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
+  IsIn,
+  Matches,
+  ValidateNested,
+  IsObject,
   ArrayMaxSize,
   IsArray,
   IsHexColor,
@@ -10,9 +15,31 @@ import {
   MinLength,
 } from 'class-validator';
 
-const trimString = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+class RulesDto {
+  @IsOptional() @IsUUID() folderId?: string;
+  @IsOptional() @IsUUID() tagId?: string;
+  @IsOptional() @IsBoolean() liked?: boolean;
+  @IsOptional() @IsBoolean() annotated?: boolean;
+  @IsOptional()
+  @IsIn(['article', 'video', 'book', 'paper', 'code', 'thread', 'music'])
+  kind?: string;
+  @IsOptional()
+  @IsString()
+  @MaxLength(253)
+  @Matches(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i)
+  domain?: string;
+}
 
 export class CreateCollectionDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => RulesDto)
+  rules?: RulesDto;
+
   @Transform(trimString)
   @IsString()
   @MinLength(1)
@@ -42,6 +69,12 @@ export class CreateCollectionDto {
 }
 
 export class UpdateCollectionDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => RulesDto)
+  rules?: RulesDto;
+
   @IsOptional()
   @Transform(trimString)
   @IsString()

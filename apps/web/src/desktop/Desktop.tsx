@@ -1,3 +1,8 @@
+import { FridayWindow } from './FridayWindow';
+import { ItemMenus } from './ItemMenu';
+import { Friday, Tools, type Tool } from './Friday';
+import { KnowledgeGraph, RuleEditor, matchingIds } from './Discovery';
+import { useNotebook } from './useNotebook';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -77,7 +82,13 @@ export default function Desktop() {
   const [resources, setResources] = useState<WorkspaceResource[]>([]);
   const [folders, setFolders] = useState<WorkspaceFolder[]>([]);
   const [tags, setTags] = useState<WorkspaceTag[]>([]);
-  const [collections, setCollections] = useState<WorkspaceCollection[]>([]);
+  const [tool, setTool] = useState<Tool | null>(null);
+  const [storedCollections, setCollections] = useState<WorkspaceCollection[]>([]);
+  const collections = useMemo(() => storedCollections.map(c => {
+    if (!c.rules) return c;
+    const resourceIds = matchingIds(c.rules, resources, tags);
+    return { ...c, resourceIds, count: resourceIds.length };
+  }), [storedCollections, resources, tags]);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -123,6 +134,7 @@ export default function Desktop() {
     newFinderWindow,
     openSettings,
     openNotes,
+    openFriday,
     focus,
     close,
     minimize,
@@ -242,16 +254,40 @@ export default function Desktop() {
     return counts;
   }, [folders, resources]);
 
+  const [notesRevision, setNotesRevision] = useState(0);
+  const notebook = useNotebook(notesRevision, saved => {
+    // Relinks and deletions may reveal a different linked note. Ordinary autosaves
+    // already return the latest note, so leave the rest of the archive mounted.
+    if (!saved) {
+      setReloadKey(key => key + 1);
+      return;
+    }
+    setResources(items => items.map(item => item.id === saved.resourceId
+      ? { ...item, note: { title: saved.title, body: saved.contentMarkdown, updatedAt: saved.updatedAt } }
+      : item));
+  });
+
+  const openFinderNote = async (id?: string) => {
+    if (notebook.busy || notebook.loading) return;
+    await notebook.navigate(id ? 'select' : 'create', id);
+    openNotes();
+  };
+
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const recentSince = now - 7 * 24 * 60 * 60 * 1000;
   const counts = useMemo(() => {
-    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
     return {
       all: resources.length,
       liked: resources.filter((resource) => resource.isFavorite).length,
-      recent: resources.filter((resource) => new Date(resource.createdAt).getTime() >= weekAgo).length,
-      notes: resources.filter((resource) => resource.note).length,
+      recent: resources.filter((resource) => new Date(resource.createdAt).getTime() >= recentSince).length,
+      notes: notebook.notes.length,
       folders: folders.length,
     };
-  }, [folders, resources]);
+  }, [folders, resources, notebook.notes.length, recentSince]);
 
   const activeResource = resources.find((resource) => resource.id === activeId) ?? null;
   const activeFolder = activeResource
@@ -303,7 +339,6 @@ export default function Desktop() {
     }
   };
 
-  const [notesRevision, setNotesRevision] = useState(0);
 
   // Only merge new saves. A delayed response must not overwrite local edits.
   useEffect(() => {
@@ -320,6 +355,7 @@ export default function Desktop() {
           const ids = new Set(resources.map(item => item.id));
           const added = latest.filter(item => !ids.has(item.id));
           if (!added.length) return;
+          if (added.some(item => item.note)) setNotesRevision(value => value + 1);
           setResources(current => [...added.filter(a => !current.some(r => r.id === a.id)), ...current]);
           void fetchTags().then(setTags).catch(() => {});
           notify(added.length === 1 ? 'New save' : `${added.length} new saves`, added[0].title);
@@ -367,6 +403,7 @@ export default function Desktop() {
       setResources((current) =>
         current.map((resource) => (resource.id === id ? updated : resource)),
       );
+      if (updated.note) setNotesRevision(value => value + 1);
       notify('Metadata refreshed', updated.title, 'success');
     } catch (error) {
       notify('Could not refresh metadata', apiErrorMessage(error), 'error');
@@ -402,69 +439,52 @@ export default function Desktop() {
     }
   };
 
-  const handleDropToCollection = async (resourceId: string, collectionId: string) => {
-    const collection = collections.find((item) => item.id === collectionId);
-    const resource = resources.find((item) => item.id === resourceId);
+  const pendingMemberships = useRef(new Set<string>());
+  const changeMembership = async (collectionId: string, resourceId: string, add: boolean) => {
+    const collection = collections.find(item => item.id === collectionId);
+    const resource = resources.find(item => item.id === resourceId);
     if (!collection || !resource) return;
-    if (collection.resourceIds.includes(resourceId)) {
-      notify('Already in collection', `${resource.title} is in ${collection.name}.`);
+    if (collection.rules) {
+      notify('Smart collection', 'Edit the rules to change which saves appear here.');
+      return;
+    }
+    const key = collectionId + ':' + resourceId;
+    if (pendingMemberships.current.has(key)) {
+      notify('Collection update in progress', 'Please try again once this save finishes syncing.');
+      return;
+    }
+    if (collection.resourceIds.includes(resourceId) === add) {
+      if (add) notify('Already in collection', `${resource.title} is in ${collection.name}.`);
       return;
     }
 
-    const previous = collections;
-    setCollections((current) =>
-      current.map((item) =>
-        item.id === collectionId
-          ? {
-              ...item,
-              resourceIds: [...item.resourceIds, resourceId],
-              count: item.count + 1,
-            }
-          : item,
-      ),
-    );
+    // Apply only this membership so concurrent edits and renames survive failures.
+    const apply = (present: boolean) => setCollections(items => items.map(item => {
+      if (item.id !== collectionId || item.resourceIds.includes(resourceId) === present) return item;
+      const resourceIds = present
+        ? [...item.resourceIds, resourceId]
+        : item.resourceIds.filter(id => id !== resourceId);
+      return { ...item, resourceIds, count: resourceIds.length };
+    }));
 
+    pendingMemberships.current.add(key);
+    apply(add);
     try {
-      const updated = await addCollectionItem(collectionId, resourceId);
-      setCollections((current) =>
-        current.map((item) => (item.id === updated.id ? updated : item)),
-      );
-      notify('Added to collection', `${resource.title} → ${updated.name}`);
+      await (add ? addCollectionItem : removeCollectionItem)(collectionId, resourceId);
+      notify(add ? 'Added to collection' : 'Removed from collection', `${resource.title} → ${collection.name}`);
     } catch (error) {
-      setCollections(previous);
-      notify('Could not add to collection', apiErrorMessage(error), 'error');
+      apply(!add);
+      notify(add ? 'Could not add to collection' : 'Could not remove from collection', apiErrorMessage(error), 'error');
+    } finally {
+      pendingMemberships.current.delete(key);
     }
   };
 
-  const handleRemoveFromCollection = async (collectionId: string, resourceId: string) => {
-    const collection = collections.find((item) => item.id === collectionId);
-    if (!collection) return;
-    const resource = resources.find((item) => item.id === resourceId);
-    const previous = collections;
+  const handleDropToCollection = (resourceId: string, collectionId: string) =>
+    changeMembership(collectionId, resourceId, true);
 
-    setCollections((current) =>
-      current.map((item) =>
-        item.id === collectionId
-          ? {
-              ...item,
-              resourceIds: item.resourceIds.filter((id) => id !== resourceId),
-              count: Math.max(0, item.count - 1),
-            }
-          : item,
-      ),
-    );
-
-    try {
-      const updated = await removeCollectionItem(collectionId, resourceId);
-      setCollections((current) =>
-        current.map((item) => (item.id === updated.id ? updated : item)),
-      );
-      notify('Removed from collection', resource?.title ?? collection.name);
-    } catch (error) {
-      setCollections(previous);
-      notify('Could not remove from collection', apiErrorMessage(error), 'error');
-    }
-  };
+  const handleRemoveFromCollection = (collectionId: string, resourceId: string) =>
+    changeMembership(collectionId, resourceId, false);
 
   const handleCreateTag = async (input: { name: string; color?: string }) => {
     try {
@@ -624,20 +644,10 @@ export default function Desktop() {
         setResources((items) =>
           items.map((item) => (item.folderId === current.id ? { ...item, folderId: '' } : item)),
         );
-        setReloadKey((key) => key + 1);
         notify('Folder deleted', current.name);
       } else {
         await deleteCollectionRequest(current.id);
         setCollections((items) => items.filter((item) => item.id !== current.id));
-        for (const item of windows) {
-          if (
-            item.app === 'finder' &&
-            item.finder?.type === 'collection' &&
-            item.finder.id === current.id
-          ) {
-            navigate(item.id, { type: 'smart', id: 'all' });
-          }
-        }
         notify('Collection deleted', current.name);
       }
       setDialog(null);
@@ -696,6 +706,12 @@ export default function Desktop() {
           icon: FolderIcon,
           onSelect: () => newFinderWindow({ type: 'folder', id: folderMenu.folder.id }),
         },
+        {
+          id: 'friday-folder', label: 'Open with FRIDAY', icon: Sparkles,
+          onSelect: () => setTool({ type: 'friday', target: {
+            type: 'folder', id: folderMenu.folder.id, title: folderMenu.folder.name,
+          } }),
+        },
         { type: 'divider' },
         {
           id: 'rename-folder',
@@ -722,6 +738,12 @@ export default function Desktop() {
           onSelect: () =>
             newFinderWindow({ type: 'collection', id: collectionMenu.collection.id }),
         },
+        {
+          id: 'friday-collection', label: 'Open with FRIDAY', icon: Sparkles,
+          onSelect: () => setTool({ type: 'friday', target: {
+            type: 'collection', id: collectionMenu.collection.id, title: collectionMenu.collection.name,
+          } }),
+        },
         { type: 'divider' },
         {
           id: 'rename-collection',
@@ -741,6 +763,7 @@ export default function Desktop() {
 
   const refresh = () => {
     setReloadKey((key) => key + 1);
+    setNotesRevision(value => value + 1);
     notify('Syncing archive', 'Pulling the latest from your Chrome extension.');
   };
 
@@ -753,6 +776,9 @@ export default function Desktop() {
   };
 
   return (
+    <Tools.Provider value={setTool}>
+    <ItemMenus resources={resources} notes={notebook.notes} openSave={setActiveId}
+      openNote={openFinderNote} favorite={handleToggleFavorite}>
     <div className="relative h-screen w-screen select-none overflow-hidden bg-app-bg text-app-text">
       <div
         aria-hidden="true"
@@ -826,6 +852,12 @@ export default function Desktop() {
                 <Finder
                   location={item.finder ?? { type: 'smart', id: 'all' }}
                   navigationKey={item.finderKey}
+                  recentSince={recentSince}
+                  notes={notebook.notes}
+                  notesLoading={notebook.loading}
+                  notesError={notebook.loadError}
+                  onRetryNotes={notebook.load}
+                  onOpenNote={openFinderNote}
                   resources={resources}
                   folders={folders}
                   tags={tags}
@@ -851,13 +883,15 @@ export default function Desktop() {
                   }
                   onSearchResources={queryResources}
                 />
+              ) : item.app === 'friday' ? (
+                <FridayWindow resources={resources} notes={notebook.notes} folders={folders}
+                  collections={collections} flush={notebook.flush} />
               ) : item.app === 'notes' ? (
                 <NotesWindow
-                  revision={notesRevision}
+                  notebook={notebook}
                   resources={resources}
                   userId={user?.id ?? ''}
                   compact={compact}
-                  onNotesChanged={() => setReloadKey((key) => key + 1)}
                   onOpenResource={setActiveId}
                 />
               ) : (
@@ -896,6 +930,7 @@ export default function Desktop() {
       </div>
 
       <Dock
+        onOpenFriday={openFriday}
         compact={compact}
         windows={windows}
         onOpenFinder={openNewFinder}
@@ -903,10 +938,24 @@ export default function Desktop() {
         onOpenNotes={openNotes}
         onOpenSpotlight={() => setSpotlightOpen(true)}
         onNewSave={() => openSave()}
+        onNewNote={() => void openFinderNote()}
+        fridayAction={item => {
+          const location = item.finder;
+          const target = item.app === 'notes' && notebook.selected
+            ? { type: 'note' as const, id: notebook.selected.id, title: notebook.selected.title }
+            : item.app === 'finder' && (location?.type === 'folder' || location?.type === 'collection')
+              ? { type: location.type, id: location.id, title: item.title }
+              : undefined;
+          if (target) return { title: target.title, run: () => setTool({ type: 'friday', target }) };
+        }}
+        onToggleTheme={toggleTheme}
+        onCloseWindow={close}
+        onMinimizeWindow={minimize}
         onRestoreWindow={restore}
       />
 
       <Spotlight
+        onFriday={openFriday}
         open={spotlightOpen}
         isDark={isDark}
         resources={resources}
@@ -915,6 +964,9 @@ export default function Desktop() {
         onNavigate={(location) => newFinderWindow(location)}
         onOpenResource={setActiveId}
         onNewSave={() => openSave()}
+        notes={notebook.notes}
+        collections={collections}
+        onOpenNote={openFinderNote}
         onNotes={openNotes}
         onSettings={() => openSettings()}
         onToggleTheme={toggleTheme}
@@ -1075,6 +1127,10 @@ export default function Desktop() {
       />
 
       <SaveModal
+        onExisting={id => {
+          if (!resources.some(item => item.id === id)) setReloadKey(key => key + 1);
+          setActiveId(id);
+        }}
         open={saveOpen}
         folders={folders}
         defaultFolderId={saveFolderId}
@@ -1135,9 +1191,30 @@ export default function Desktop() {
         </div>
       )}
 
+      {tool?.type === 'friday' && <Friday target={tool.target} flush={notebook.flush}
+        collections={collections.filter(c => {
+          const ids = new Set(c.resourceIds);
+          return resources.some(r => r.folderId === tool.target.id && ids.has(r.id));
+        })} close={() => setTool(null)} />}
+      {tool?.type === 'graph' && <KnowledgeGraph resources={resources} notes={notebook.notes}
+        tags={tags} close={() => setTool(null)} open={(kind,id) => {
+          if (kind === 'Note') void openFinderNote(id);
+          else setActiveId(id);
+        }}/>}
+      {tool?.type === 'smart' && <RuleEditor initial={tool} resources={resources} folders={folders}
+        tags={tags} close={() => setTool(null)} save={async (name,rules) => {
+          const saved = tool.collection
+            ? await updateCollectionRequest(tool.collection.id, { name, rules })
+            : await createCollectionRequest({ name, rules, color: '#8474db' });
+          setCollections(list => tool.collection
+            ? list.map(c => c.id === saved.id ? saved : c) : [...list,saved]);
+          navigateFinder({ type: 'collection', id: saved.id });
+        }}/>}
       <div className="sr-only" aria-live="polite">
         {activeWindow ? `${activeWindow.title} is focused` : 'Arcivo desktop'}
       </div>
     </div>
+    </ItemMenus>
+    </Tools.Provider>
   );
 }

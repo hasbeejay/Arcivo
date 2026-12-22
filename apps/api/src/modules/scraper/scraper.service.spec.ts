@@ -66,6 +66,19 @@ describe('Metadata helpers and parsers', () => {
     expect(parsed.usedOpenGraph).toBe(true);
   });
 
+  it('uses page artwork without picking navigation, avatars or tracking pixels', () => {
+    const page = parseHtmlMetadata(`
+      <base href="https://cdn.example.com/article/">
+      <meta property="og:image" content="data:image/png;base64,bad">
+      <main><img class="avatar" src="user.png"><img width="1" src="track">
+      <figure><img srcset="small.jpg 240w, feature.jpg 960w"></figure></main>`, 'https://example.com');
+    expect(page.thumbnailUrl).toBe('https://cdn.example.com/article/feature.jpg');
+    expect(parseHtmlMetadata('<video poster="/poster.jpg"></video>', 'https://example.com').thumbnailUrl)
+      .toBe('https://example.com/poster.jpg');
+    expect(parseHtmlMetadata('<main><img src="/logo.png"></main>', 'https://example.com').thumbnailUrl)
+      .toBeUndefined();
+  });
+
   it('parses JSON-LD metadata for media items', () => {
     const parsed = parseHtmlMetadata(
       `<html><head><script type="application/ld+json">

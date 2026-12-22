@@ -1,3 +1,5 @@
+import type { WorkspaceNote } from '../lib/notes';
+import type { WorkspaceCollection } from '../data/workspace';
 import { AppIcon, type IconName } from './AppIcon';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -10,6 +12,7 @@ import {
   Search,
   Settings,
   Star,
+  Sparkles,
   StickyNote,
   Sun,
 } from 'lucide-react';
@@ -26,12 +29,16 @@ interface SpotlightProps {
   onNavigate: (location: FinderLocation) => void;
   onOpenResource: (id: string) => void;
   onNewSave: () => void;
+  notes: WorkspaceNote[];
+  collections: WorkspaceCollection[];
+  onOpenNote: (id: string) => void;
   onNotes: () => void;
+  onFriday: () => void;
   onSettings: () => void;
   onToggleTheme: () => void;
 }
 
-type Group = 'Actions' | 'Folders' | 'Saves';
+type Group = 'Actions' | 'Folders' | 'Collections' | 'Notes' | 'Saves';
 
 interface SpotlightResult {
   id: string;
@@ -55,6 +62,10 @@ export function Spotlight({
   onNavigate,
   onOpenResource,
   onNewSave,
+  notes,
+  collections,
+  onOpenNote,
+  onFriday,
   onNotes,
   onSettings,
   onToggleTheme,
@@ -116,6 +127,16 @@ export function Spotlight({
         run: () => close(onNotes),
       },
       {
+        id: 'action-friday',
+        app: 'friday',
+        group: 'Actions',
+        label: 'FRIDAY',
+        hint: 'Chat or summarize a save, note or folder',
+        icon: Sparkles,
+        gradient: 'from-violet-400 to-indigo-600',
+        run: () => close(onFriday),
+      },
+      {
         id: 'action-new-save',
         app: 'new-save',
         group: 'Actions',
@@ -166,13 +187,34 @@ export function Spotlight({
           }))
       : [];
 
+    const collectionResults: SpotlightResult[] = normalized ? collections
+      .filter(item => [item.name, item.description].some(value => value.toLowerCase().includes(normalized)))
+      .slice(0, 4)
+      .map(item => ({
+        id: 'collection-' + item.id, group: 'Collections', label: item.name,
+        hint: item.description, icon: Layers, iconColor: item.color,
+        run: () => close(() => onNavigate({ type: 'collection', id: item.id })),
+      })) : [];
+
+    const noteResults: SpotlightResult[] = normalized ? notes
+      .filter(note => [note.title, note.contentMarkdown, note.resource?.title]
+        .some(value => value?.toLowerCase().includes(normalized)))
+      .slice(0, 6)
+      .map(note => ({
+        id: 'note-' + note.id, group: 'Notes', label: note.title || 'Untitled note',
+        hint: note.resource?.title || note.contentMarkdown.slice(0, 100),
+        app: 'notes', icon: StickyNote, run: () => close(() => onOpenNote(note.id)),
+      })) : [];
+
     const saveResults: SpotlightResult[] = resources
       .filter((resource) => {
         if (!normalized) return true;
         return [
           resource.title,
           resource.description,
-          safeHostname(resource.url),
+          resource.url,
+          resource.author,
+          resource.siteName,
           ...resource.tags,
           resource.note?.title ?? '',
           resource.note?.body ?? '',
@@ -195,7 +237,7 @@ export function Spotlight({
         };
       });
 
-    return [...actions, ...folderResults, ...saveResults];
+    return [...actions, ...folderResults, ...collectionResults, ...noteResults, ...saveResults];
   }, [
     close,
     folders,
@@ -203,6 +245,10 @@ export function Spotlight({
     onNavigate,
     onNewSave,
     onOpenResource,
+    notes,
+    collections,
+    onOpenNote,
+    onFriday,
     onNotes,
     onSettings,
     onToggleTheme,
@@ -285,7 +331,7 @@ export function Spotlight({
                     results[selected]?.run();
                   }
                 }}
-                placeholder="Search saves, folders or run a command…"
+                placeholder="Search saves, notes, folders and collections…"
                 aria-label="Search Arcivo"
                 className="min-w-0 flex-1 bg-transparent text-[13px] font-medium text-app-text outline-none placeholder:text-app-subtle"
               />

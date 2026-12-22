@@ -31,13 +31,19 @@ export class ResourcesController {
 
   @Post('preview')
   @HttpCode(200)
-  preview(@Body() dto: PreviewResourceDto) {
-    return this.resourcesService.preview(dto);
+  preview(@CurrentUser() user: AuthRequestUser, @Body() dto: PreviewResourceDto) {
+    return this.resourcesService.preview(dto, user.id);
   }
 
   @Post()
   create(@CurrentUser() user: AuthRequestUser, @Body() dto: CreateResourceDto) {
     return this.resourcesService.create(user.id, dto);
+  }
+
+  @Post(':id/refresh-preview')
+  @HttpCode(200)
+  refreshPreview(@CurrentUser() user: AuthRequestUser, @Param('id') id: string) {
+    return this.resourcesService.refreshPreview(user.id, id);
   }
 
   @Post(':id/refresh-metadata')
