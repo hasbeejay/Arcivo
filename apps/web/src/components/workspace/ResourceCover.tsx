@@ -53,7 +53,7 @@ function Cover({ resource, small }: Props) {
     setExhausted(!retry);
     setImage(null);
   };
-  const [portrait, setPortrait] = useState(resource.kind === 'book' || resource.kind === 'music');
+  const [portrait, setPortrait] = useState(['book','movie','series','episode','streaming','game','music','podcast'].includes(resource.kind));
   const [waitingForImage, setWaiting] = useState(!image);
   const root = useRef<HTMLSpanElement>(null);
   useEffect(() => {

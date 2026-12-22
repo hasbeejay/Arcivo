@@ -1,7 +1,8 @@
+import { OverviewTiles } from './WindowOverview';
 import { appNames } from './types';
 import { AppIcon } from './AppIcon';
 import { useGenie } from './genie';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   Maximize2,
@@ -43,13 +44,14 @@ export function Window({
   onBoundsChange,
 }: WindowProps) {
   const { id, title, bounds, z, maximized, minimized, app } = windowState;
+  const tile = useContext(OverviewTiles)?.get(id);
   const [interacting, setInteracting] = useState<'drag' | 'resize' | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const liveBoundsRef = useRef<WindowBounds | null>(null);
   const frameRef = useRef(0);
   const prefersReducedMotion = useReducedMotion();
-  useGenie(sectionRef, id, minimized, compact && !active && !minimized, !!prefersReducedMotion);
+  useGenie(sectionRef, id, minimized, compact && !active && !minimized, !!prefersReducedMotion, !!tile);
 
   useEffect(() => {
     return () => stopRef.current?.();
@@ -186,6 +188,9 @@ export function Window({
       exit={{ opacity: 0, transition: { duration: prefersReducedMotion ? 0 : 0.14 } }}
       onPointerDown={() => onFocus(id)}
       style={{
+        ...(tile && {
+          '--overview-pose': `translate3d(${tile.left - bounds.x}px, ${tile.top - bounds.y}px, 0) scale(${tile.scale})`,
+        }),
         left: bounds.x,
         top: bounds.y,
         width: bounds.width,

@@ -1,3 +1,4 @@
+import { watchLabels } from '../data/workspace';
 import { useMemo, useState } from "react";
 import {
   kindMeta,
@@ -92,6 +93,7 @@ export function RuleEditor({
           [
             ["folderId", "Folder", folders],
             ["tagId", "Tag", tags],
+            ["watchStatus", "Viewing", Object.entries(watchLabels).map(([id,name]) => ({id,name}))],
             [
               "kind",
               "Type",

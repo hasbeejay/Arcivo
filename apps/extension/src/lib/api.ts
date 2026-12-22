@@ -1,3 +1,4 @@
+import type { Category } from '../../../api/src/modules/scraper/catalog';
 import { clearSession, saveSession, type ExtensionUser, type StoredSession } from './storage';
 
 export const API_BASE = (
@@ -35,6 +36,7 @@ export interface ExtensionFolder {
 }
 
 export interface PageMetadata {
+  kind?: Category;
   title?: string;
   description?: string;
   thumbnailUrl?: string;
@@ -60,6 +62,7 @@ export interface ResourcePreview {
 }
 
 export interface SaveResourceInput {
+  kind?: Category;
   tabPreview?: string;
   url: string;
   title?: string;
@@ -189,6 +192,7 @@ export async function saveResource(
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({
       url: input.url,
+      ...(input.kind ? { resourceType: input.kind.toUpperCase() } : {}),
       ...(input.tabPreview ? {tabPreview: input.tabPreview} : {}),
       ...(input.title ? { title: input.title } : {}),
       ...(input.pageMetadata ? { pageMetadata: input.pageMetadata } : {}),

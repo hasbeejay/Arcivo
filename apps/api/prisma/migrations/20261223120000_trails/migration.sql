@@ -1,0 +1,1 @@
+ALTER TABLE "resources" ADD COLUMN "trail" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

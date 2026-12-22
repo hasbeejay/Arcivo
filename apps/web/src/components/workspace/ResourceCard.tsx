@@ -1,3 +1,4 @@
+import { watchLabels } from '../../data/workspace';
 import { ItemMenuButton } from '../../desktop/ItemMenu';
 import { FridayButton } from '../../desktop/Friday';
 import { ResourceCover } from './ResourceCover';
@@ -102,6 +103,7 @@ export const ResourceCard = memo(function ResourceCard(
             <h4 className="truncate text-[13px] font-semibold text-app-text transition-colors group-hover:text-app-accent sm:text-sm">
               {resource.title}
             </h4>
+            {resource.watchStatus && <span className="text-[10px] text-app-accent">{watchLabels[resource.watchStatus]}</span>}
             {resource.note && <StickyNote className="h-3 w-3 shrink-0 text-brand-caramel-500" />}
           </div>
           <p className="mt-0.5 line-clamp-1 text-[11px] text-app-muted">{resource.description}</p>
@@ -223,6 +225,7 @@ export const ResourceCard = memo(function ResourceCard(
             )}
             <span className="truncate">{resource.siteName || host}</span>
           </span>
+          {resource.watchStatus && <span className="shrink-0 rounded-md bg-black/60 px-2 py-1 text-[10px] font-semibold text-white">{watchLabels[resource.watchStatus]}</span>}
           {resource.hasSnapshot && (
             <span
               title="Reader copy saved"

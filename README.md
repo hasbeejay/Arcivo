@@ -457,12 +457,18 @@ Current verified status:
 MIT — see [LICENSE](LICENSE).
 
 
+## Window overview
+
+Swipe up with three fingers on a touchscreen, click the menu bar grid, press F3, or hold Option/Alt and scroll up. Use the arrow keys and Enter or click a preview to bring any open or minimized window forward. Swipe down, hold Option/Alt and scroll down, click the backdrop, or press Escape to return without switching.
+
+The gesture requires the browser to receive three distinct touch points. Mac trackpads may invoke system Mission Control instead. Use the grid button when a gesture or shortcut is reserved by the operating system.
+
 ## Finder tools and FRIDAY
 
 - Finder → **Smart collection** creates a rule set. Every selected rule must match. Start in a folder to preselect it. Change a smart collection with **Edit rules**. Ordinary collections still support drag and drop.
 - Finder → **Knowledge graph** explores one node at a time. Choose a connected node or search the whole graph. Notes link through their attached save and through existing tags written as #hashtags.
 - Open **FRIDAY** from the dock or Spotlight. General chat shares only your messages with Gemini. Choosing a note, save, folder or collection starts a separate summary and chat. Switch sources to revisit conversations in memory until you close the window. **New chat** resets general chat.
-- Click the sparkle beside a note or save, or use **Open with FRIDAY** in a folder, collection or save's details. Selecting a desktop folder also reveals this action. A folder summary can be narrowed to the saves that are also members of a collection. Chat history resets on scope change or close.
+- Click the sparkle beside a note or save, or use **Open with FRIDAY** in a folder, collection or save's details. Single-clicking a desktop folder starts its summary. Double-click to open the folder in Finder. A folder summary can be narrowed to the saves that are also members of a collection. Chat history resets on scope change or close.
 - Duplicate detection ignores campaign parameters, trailing slashes and ordinary page anchors. It keeps meaningful query parameters and hash routes. Concurrent duplicate creates return HTTP 409. Existing copies remain intact.
 
 ### Local setup
@@ -474,6 +480,6 @@ node_modules/.bin/prisma migrate deploy --schema apps/api/prisma/schema.prisma
 npm run prisma:generate --workspace=apps/api
 ```
 
-Set `GEMINI_API_KEY` in the API process environment or its working directory's ignored `.env`. When running `node apps/api/dist/main.js` from the project root, the root `.env` takes precedence over `apps/api/.env`. Set `GEMINI_MODEL` to override the default `gemini-3.6-flash`. Restart the API after configuration. Never put this key in a web or extension build.
+Set `GEMINI_API_KEY` in the API process environment or its working directory's ignored `.env`. When running `node apps/api/dist/main.js` from the project root, the root `.env` takes precedence over `apps/api/.env`. Set `GEMINI_MODEL` to override the default `gemini-3.5-flash-lite`. Restart the API after configuration. Never put this key in a web or extension build.
 
-When a source is selected, FRIDAY sends its text, saved metadata and linked notes to Google Gemini, followed by the last ten chat messages (up to 16,000 characters) on subsequent requests. Single saves may include stored snapshot text. FRIDAY does not fetch the original page. Input beyond 100,000 source characters is truncated with a notice. Responses are displayed in memory and never saved as notes. The server limits requests to 20 per account per minute per process.
+When a source is selected, FRIDAY sends its text, saved metadata and linked notes to Google Gemini, followed by the last ten chat messages (up to 16,000 characters) on subsequent requests. Single saves may include stored snapshot text. FRIDAY does not fetch the original page. Input beyond 100,000 source characters is truncated with a notice. Replies stream into the window or summary bubble. Stop interrupts a reply and Try again restarts it. Only complete replies enter conversation history. Responses are displayed in memory and never saved as notes. The server limits requests to 20 per account per minute per process.

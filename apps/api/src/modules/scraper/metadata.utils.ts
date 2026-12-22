@@ -1,12 +1,5 @@
-export type ScrapedResourceType =
-  | 'article'
-  | 'video'
-  | 'book'
-  | 'paper'
-  | 'code'
-  | 'thread'
-  | 'music'
-  | 'general';
+import { catalogCategory, netflixId, streamingProvider, type Category } from './catalog.js';
+export type ScrapedResourceType = Category | 'general';
 
 export type ScrapedSource =
   | 'opengraph'
@@ -39,6 +32,7 @@ export interface ScrapedMetadata {
 }
 
 export interface PageMetadataHints {
+  kind?: Category;
   title?: string;
   description?: string;
   thumbnailUrl?: string;
@@ -121,6 +115,8 @@ export function inferResourceTypeFromUrl(url: string): ScrapedResourceType {
     const host = parsed.hostname.toLowerCase();
     const path = parsed.pathname.toLowerCase();
 
+    const category = catalogCategory(parsed);
+    if (category) return category;
     if (host.includes('spotify.com') || host.includes('soundcloud.com') || host.includes('bandcamp.com')) {
       return 'music';
     }
@@ -140,7 +136,7 @@ export function inferResourceTypeFromUrl(url: string): ScrapedResourceType {
     if (host.includes('github.com') || host.includes('gitlab.com') || host.includes('gist.github.com')) {
       return 'code';
     }
-    if (host.includes('reddit.com') || host.includes('news.ycombinator.com') || host.includes('twitter.com') || host.includes('x.com')) {
+    if (host.includes('reddit.com') || host.includes('news.ycombinator.com') || host.includes('twitter.com') || (host === 'x.com' || host.endsWith('.x.com'))) {
       return 'thread';
     }
     if (host.includes('openlibrary.org') || host.includes('goodreads.com') || host.includes('books.google.') || host.includes('bookshop.org')) {
@@ -248,6 +244,9 @@ export function buildFallbackMetadata(
   overrides: Partial<ScrapedMetadata> = {},
 ): ScrapedMetadata {
   const inferred = inferResourceTypeFromUrl(url);
+  const parsed = resolveHttpUrl(url) ? new URL(url) : undefined;
+  const provider = parsed && streamingProvider(parsed);
+  const id = parsed && netflixId(parsed);
   const hostname = (() => {
     try {
       return new URL(url).hostname.replace(/^www\./, '');
@@ -257,11 +256,11 @@ export function buildFallbackMetadata(
   })();
   return {
     url,
-    title: overrides.title?.trim() || hostname,
+    title: overrides.title?.trim() || (id ? 'Netflix title ' + id : provider || hostname),
     description: overrides.description?.trim() || '',
     thumbnailUrl: overrides.thumbnailUrl || undefined,
     faviconUrl: overrides.faviconUrl || faviconForUrl(url),
-    siteName: overrides.siteName || hostname,
+    siteName: overrides.siteName || provider || hostname,
     author: overrides.author || undefined,
     resourceType: overrides.resourceType ?? (inferred === 'article' ? 'general' : inferred),
     source: overrides.source ?? 'fallback',

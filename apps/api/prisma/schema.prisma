@@ -17,6 +17,20 @@ enum ResourceType {
   CODE
   THREAD
   MUSIC
+  MOVIE
+  SERIES
+  EPISODE
+  STREAMING
+  PODCAST
+  GAME
+  COURSE
+  PRODUCT
+  RECIPE
+  PLACE
+  EVENT
+  DOCUMENT
+  IMAGE
+  APP
   GENERAL
 }
 
@@ -72,6 +86,10 @@ model Resource {
   siteName        String?       @map("site_name")
   author          String?
   resourceType    ResourceType  @default(GENERAL) @map("resource_type")
+  trail           String[]      @default([])
+  watchStatus     String?       @map("watch_status")
+  typeLocked      Boolean       @default(false) @map("type_locked")
+  titleLocked     Boolean       @default(false) @map("title_locked")
   contentSnapshot String?       @map("content_snapshot") @db.Text
   aiSummary       String?       @map("ai_summary") @db.Text
   isFavorite      Boolean       @default(false) @map("is_favorite")

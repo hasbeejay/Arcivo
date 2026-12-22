@@ -1,3 +1,4 @@
+import { schemaCategory, isWatchable } from '../../../api/src/modules/scraper/catalog';
 import type { PageMetadata } from './api';
 
 export function normalizeUrlInput(value: string): string {
@@ -23,6 +24,8 @@ export function pickPageMetadata(raw: unknown): PageMetadata | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const record = raw as Record<string, unknown>;
   const result: PageMetadata = {};
+  const kind = typeof record.schemaType === 'string' && schemaCategory(record.schemaType);
+  if (kind) result.kind = kind;
   const textKeys = ['title', 'description', 'siteName', 'author'] as const;
   for (const key of textKeys) {
     const value = record[key];
@@ -54,7 +57,7 @@ export function sameUrl(a: string, b: string): boolean {
 }
 
 export function durationLabel(minutes: number, kind?: string): string {
-  if (kind === 'music') return `${minutes} min listen`;
-  if (kind === 'video') return `${minutes} min watch`;
+  if (kind === 'music' || kind === 'podcast') return `${minutes} min listen`;
+  if (kind && isWatchable(kind)) return `${minutes} min watch`;
   return `${minutes} min`;
 }

@@ -1,0 +1,85 @@
+.overview-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  background: linear-gradient(160deg, #101a35a8, #1714288f);
+  opacity: 0;
+  pointer-events: none;
+}
+[data-overview] .overview-shade { opacity: 1; }
+[data-overview] .desktop-window[data-app] {
+  transform: var(--overview-pose, translateZ(0));
+  pointer-events: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgb(var(--app-panel));
+  box-shadow: 0 8px 22px #08102344;
+  transition: transform 75ms cubic-bezier(.19,.8,.28,1);
+}
+[data-overview] .arcivo-dock, [data-overview] > header { opacity: 0; pointer-events:none; }
+.window-overview {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  color: white;
+  background: transparent;
+  overflow: hidden;
+  touch-action: none;
+}
+.window-overview::backdrop { background: transparent; }
+.overview-title, .overview-caption {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: max-content;
+  left: 50%;
+  translate: -50% 0;
+  border: 1px solid #ffffff35;
+  border-radius: 99px;
+  background: #141727ed;
+  box-shadow: 0 4px 16px #070a192e;
+
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.overview-title { top: 14px; padding: 6px 7px 6px 14px; }
+.overview-title span { color: #c9cde7; font-variant-numeric: tabular-nums; }
+.overview-title button { border-radius: 50%; padding: 5px; background: #ffffff1c; }
+.overview-title button:hover { background: #ffffff38; }
+.overview-empty { position: absolute; top: 45%; width: 100%; text-align: center; pointer-events: none; }
+.overview-target {
+  position: absolute;
+  border-radius: 10px;
+  outline: none;
+  cursor: pointer;
+}
+.overview-target:is(:hover,:focus-visible), .overview-target[aria-current=true] {
+  box-shadow: 0 0 0 2px #ffffffcc, 0 0 0 5px #65a3ff, 0 8px 32px #05081a4a;
+}
+.window-overview:has(.overview-target:is(:hover,:focus-visible)) .overview-target:not(:hover,:focus-visible) { box-shadow: none; }
+.overview-caption {
+  top: calc(100% + 9px);
+  max-width: 100%;
+  padding: 3px 12px 3px 5px;
+  font-size: 11px;
+  gap: 6px;
+  overflow: hidden;
+}
+.overview-caption svg { flex-shrink: 0; }
+.overview-caption small { font-size: 10px; color: #ccd2e0; }
+.overview-target:is(:hover,:focus-visible) .overview-caption { background: #235bb9; }
+@media (prefers-reduced-motion: no-preference) {
+  .overview-shade { transition: opacity 50ms ease-out; }
+  .overview-target { animation: reveal-window 45ms 20ms both; }
+  .overview-title { animation: reveal-window 50ms ease-out; }
+  .overview-caption { transition: background-color 80ms ease; }
+  @keyframes reveal-window { from { opacity: 0; } to { opacity: 1; } }
+}

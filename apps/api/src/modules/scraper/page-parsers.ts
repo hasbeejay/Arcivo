@@ -1,3 +1,4 @@
+import { schemaCategory } from './catalog.js';
 import * as cheerio from 'cheerio';
 import {
   cleanText,
@@ -56,6 +57,7 @@ function collectJsonLdNodes(value: unknown, out: JsonObject[]): void {
   }
   const obj = asObject(value);
   if (!obj) return;
+  if (obj.mainEntity) collectJsonLdNodes(obj.mainEntity, out);
   if (obj['@graph']) collectJsonLdNodes(obj['@graph'], out);
   if (obj['@type']) out.push(obj);
 }
@@ -67,9 +69,6 @@ const LD_TYPE_MAP: Record<string, ScrapedResourceType> = {
   musicplaylist: 'music',
   audiobook: 'book',
   audioobject: 'music',
-  podcastseries: 'music',
-  podcastseason: 'music',
-  podcastepisode: 'music',
   book: 'book',
   scholaryarticle: 'paper',
   scholarlyarticle: 'paper',
@@ -91,7 +90,9 @@ function mapLdType(type: unknown): ScrapedResourceType | undefined {
   for (const value of values) {
     if (typeof value !== 'string') continue;
     const key = value.replace(/^https?:\/\/schema\.org\//i, '').toLowerCase();
-    if (LD_TYPE_MAP[key]) matched = LD_TYPE_MAP[key];
+    const specific = schemaCategory(key);
+    if (specific) return specific;
+    if (Object.prototype.hasOwnProperty.call(LD_TYPE_MAP,key)) matched = LD_TYPE_MAP[key];
   }
   return matched;
 }
@@ -141,6 +142,7 @@ function parseJsonLdMetadata(html: string, baseUrl: string): ParsedPageMetadata 
       const author =
         firstString(node.author) ??
         firstString(node.creator) ??
+        firstString(node.director) ??
         firstString(node.byArtist) ??
         firstString(node.actor);
       const publisher = firstString(node.publisher);
@@ -157,6 +159,7 @@ function parseJsonLdMetadata(html: string, baseUrl: string): ParsedPageMetadata 
         usedJsonLd: true,
       };
       let score = 1;
+      if (resourceType && ['movie','series','episode','podcast','game','course','recipe','product','event'].includes(resourceType)) score += 9;
       if (resourceType === 'video' || resourceType === 'music' || resourceType === 'book') score += 3;
       if (description) score += 2;
       if (image) score += 1;
@@ -193,7 +196,9 @@ export function parseHtmlMetadata(html: string, baseUrl: string): ParsedPageMeta
   const ogType = meta('og:type')?.toLowerCase();
   const twitterCard = meta('twitter:card')?.toLowerCase();
   let typeFromMeta: ScrapedResourceType | undefined;
-  if (ogType?.startsWith('video')) typeFromMeta = 'video';
+  const specific = schemaCategory(ogType ?? '');
+  if (specific) typeFromMeta = specific;
+  else if (ogType?.startsWith('video')) typeFromMeta = 'video';
   else if (ogType?.startsWith('music')) typeFromMeta = 'music';
   else if (ogType?.startsWith('book')) typeFromMeta = 'book';
   else if (ogType?.startsWith('article')) typeFromMeta = 'article';
@@ -261,7 +266,7 @@ export function parseHtmlMetadata(html: string, baseUrl: string): ParsedPageMeta
     faviconUrl,
     siteName: siteName || undefined,
     author: author || undefined,
-    resourceType: jsonLd.resourceType ?? typeFromMeta,
+    resourceType: specific && (!jsonLd.resourceType || ['article','video'].includes(jsonLd.resourceType)) ? specific : jsonLd.resourceType ?? typeFromMeta,
     durationMinutes,
     usedOpenGraph,
     usedJsonLd,

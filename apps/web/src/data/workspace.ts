@@ -1,3 +1,6 @@
+import { categories, catalogCategory, type Category, type WatchStatus } from '../../../api/src/modules/scraper/catalog';
+export { categories, isWatchable, watchLabels, type WatchStatus } from '../../../api/src/modules/scraper/catalog';
+import { Film, Tv, Clapperboard, MonitorPlay, Podcast, Gamepad2, GraduationCap, ShoppingBag, CookingPot, MapPin, CalendarDays, Files, Image as ImageIcon, AppWindow } from 'lucide-react';
 import type { Rules } from '../../../api/src/modules/collections/rules';
 import {
   BookOpen,
@@ -12,7 +15,7 @@ import {
 
 export type WorkspaceTab = 'home' | 'favorites' | 'recent' | 'notes';
 
-export type ResourceKind = 'article' | 'video' | 'book' | 'paper' | 'code' | 'thread' | 'music';
+export type ResourceKind = Category;
 
 export interface WorkspaceFolder {
   id: string;
@@ -50,6 +53,8 @@ export interface WorkspaceResource {
   title: string;
   description: string;
   kind: ResourceKind;
+  trail?: string[];
+  watchStatus?: WatchStatus | null;
   folderId: string;
   tags: string[];
   isFavorite: boolean;
@@ -71,6 +76,20 @@ export const kindMeta: Record<
   ResourceKind,
   { label: string; gradient: string; icon: LucideIcon; note: string }
 > = {
+  movie: { label: categories.movie, gradient: 'from-indigo-900 to-rose-500', icon: Film, note: 'Link saved' },
+  series: { label: categories.series, gradient: 'from-violet-800 to-indigo-400', icon: Tv, note: 'Link saved' },
+  episode: { label: categories.episode, gradient: 'from-sky-800 to-cyan-500', icon: Clapperboard, note: 'Link saved' },
+  streaming: { label: categories.streaming, gradient: 'from-slate-900 to-violet-600', icon: MonitorPlay, note: 'Link saved' },
+  podcast: { label: categories.podcast, gradient: 'from-emerald-800 to-teal-400', icon: Podcast, note: 'Link saved' },
+  game: { label: categories.game, gradient: 'from-indigo-900 to-rose-500', icon: Gamepad2, note: 'Link saved' },
+  course: { label: categories.course, gradient: 'from-violet-800 to-indigo-400', icon: GraduationCap, note: 'Link saved' },
+  product: { label: categories.product, gradient: 'from-sky-800 to-cyan-500', icon: ShoppingBag, note: 'Link saved' },
+  recipe: { label: categories.recipe, gradient: 'from-slate-900 to-violet-600', icon: CookingPot, note: 'Link saved' },
+  place: { label: categories.place, gradient: 'from-emerald-800 to-teal-400', icon: MapPin, note: 'Link saved' },
+  event: { label: categories.event, gradient: 'from-indigo-900 to-rose-500', icon: CalendarDays, note: 'Link saved' },
+  document: { label: categories.document, gradient: 'from-violet-800 to-indigo-400', icon: Files, note: 'Link saved' },
+  image: { label: categories.image, gradient: 'from-sky-800 to-cyan-500', icon: ImageIcon, note: 'Link saved' },
+  app: { label: categories.app, gradient: 'from-slate-900 to-violet-600', icon: AppWindow, note: 'Link saved' },
   article: {
     label: 'Article',
     gradient: 'from-brand-berry-600 via-brand-berry-500 to-brand-coral-500',
@@ -133,6 +152,10 @@ export function hostnameFromInput(value: string): string | null {
 }
 
 export function guessKind(url: string): ResourceKind {
+  try {
+    const detected = catalogCategory(new URL(url));
+    if (detected) return detected;
+  } catch { return 'article'; }
   const host = safeHostname(url).toLowerCase();
   if (host.includes('spotify') || host.includes('soundcloud') || host.includes('bandcamp') || host === 'music.apple.com') {
     return 'music';
@@ -143,7 +166,7 @@ export function guessKind(url: string): ResourceKind {
   if (host.includes('instagram') && /(reel|reels|\/tv\/)/i.test(url)) return 'video';
   if (host.includes('arxiv') || host.includes('doi.org') || host.includes('acm.org') || host.includes('ieee')) return 'paper';
   if (host.includes('github') || host.includes('gitlab')) return 'code';
-  if (host.includes('twitter') || host.includes('x.com') || host.includes('reddit') || host.includes('ycombinator')) {
+  if (host.includes('twitter') || (host === 'x.com' || host.endsWith('.x.com')) || host.includes('reddit') || host.includes('ycombinator')) {
     return 'thread';
   }
   if (host.includes('book') || host.includes('goodreads') || host.includes('openlibrary')) return 'book';
@@ -197,6 +220,13 @@ export function resourceTimeLabel(
   durationMinutes?: number | null,
 ): string {
   const minutes = durationMinutes && durationMinutes > 0 ? durationMinutes : readingMinutes;
+  if (['movie','series','episode','streaming','podcast'].includes(kind)) {
+    if (!durationMinutes) return kindMeta[kind].label;
+    return durationMinutes >= 60
+      ? Math.floor(durationMinutes / 60) + 'h' + (durationMinutes % 60 ? ' ' + durationMinutes % 60 + 'm' : '')
+      : durationMinutes + ' min';
+  }
+  if (!minutes) return kindMeta[kind].label;
   if (kind === 'music') return `${minutes} min listen`;
   if (kind === 'video') return `${minutes} min watch`;
   return readingLabel(minutes);

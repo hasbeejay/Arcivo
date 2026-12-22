@@ -731,6 +731,26 @@ describe('Search, filters, tags, collections and favorites (e2e)', () => {
       const general = String(fake.mock.calls.at(-1)![1].body);
       expect(general).toContain('No archive data is attached');
       expect(general).not.toContain('tsvector');
+      const event = (text: string, finishReason?: string) => 'data: ' + JSON.stringify({
+        candidates: [{ content: { parts: [{ thought: true, text: 'private' }, { text }] }, finishReason }],
+      }) + '\r\n\r\n';
+      const payload = new TextEncoder().encode(event('Study ✦') + event(' now', 'STOP'));
+      fake.mockResolvedValueOnce(new Response(new ReadableStream({
+        start(controller) {
+          for (const byte of payload) controller.enqueue(Uint8Array.of(byte));
+          controller.close();
+        },
+      })));
+      const streamed = await ask({ ...selection, stream: true }).expect(200);
+      expect(streamed.text.trim().split('\n').map((s: string) => JSON.parse(s))).toEqual([
+        { delta: 'Study ✦' }, { delta: ' now' }, { done: true, partial: false },
+      ]);
+      expect(fake.mock.calls.at(-1)![0]).toContain(':streamGenerateContent?alt=sse');
+      fake.mockResolvedValueOnce(new Response(event('unfinished')));
+      const cut = await ask({ ...selection, stream: true }).expect(200);
+      expect(cut.text).toContain('interrupted');
+      expect(cut.text).not.toContain('private');
+      await ask({ ...selection, stream: true }, otherToken).expect(404);
       vi.stubEnv('GEMINI_API_KEY','');
       await ask(selection).expect(503);
     } finally {

@@ -1,9 +1,14 @@
+import { watchLabels, type WatchStatus } from '../../scraper/catalog.js';
 import { ResourceType } from '@prisma/client';
 import {
   ArrayMaxSize,
+  Matches,
+  ArrayUnique,
+  ValidateIf,
   IsArray,
   IsBoolean,
   IsEnum,
+  IsIn,
   IsOptional,
   IsString,
   IsUUID,
@@ -11,6 +16,19 @@ import {
 } from 'class-validator';
 
 export class UpdateResourceDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @Matches(/\S/, { each: true })
+  @MaxLength(200, { each: true })
+  trail?: string[];
+
+  @IsOptional()
+  @IsIn(Object.keys(watchLabels))
+  watchStatus?: WatchStatus | null;
+
   @IsOptional()
   @IsString()
   @MaxLength(300)

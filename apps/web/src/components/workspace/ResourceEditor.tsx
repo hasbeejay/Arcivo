@@ -1,3 +1,4 @@
+import { categories, type ResourceKind } from '../../data/workspace';
 import { useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, Loader2, X } from 'lucide-react';
@@ -58,7 +59,9 @@ export function ResourceEditor({
           return setError('To remove this note, delete it in Notes.');
         const description = String(data.get('description')).trim();
         const folderId = String(data.get('folder'));
+        const kind = data.get('kind') as ResourceKind;
         const changes: UpdateResourceInput = {
+          ...(kind !== resource.kind ? { kind } : {}),
           ...(title !== resource.title ? { title } : {}),
           ...(description !== resource.description ? { description } : {}),
           ...(folderId !== resource.folderId ? { folderId: folderId || null } : {}),
@@ -91,6 +94,12 @@ export function ResourceEditor({
             defaultValue={resource.description}
             className={field}
           />
+        </label>
+        <label className="block">
+          Category
+          <select name="kind" defaultValue={resource.kind} className={field}>
+            {Object.entries(categories).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
         </label>
         <label className="block">
           Folder

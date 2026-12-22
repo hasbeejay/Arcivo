@@ -1,5 +1,3 @@
-import { Fragment } from 'react';
-import { FridayButton } from './Friday';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Folder as FolderIcon } from 'lucide-react';
 import { AppIcon, type IconName } from './AppIcon';
@@ -15,6 +13,7 @@ interface DesktopIconsProps {
   onOpenNotes: () => void;
   onMoveResource: (resourceId: string, folderId: string) => void;
   onDesktopContextMenu: (event: React.MouseEvent) => void;
+  onSummarizeFolder: (folder: WorkspaceFolder) => void;
   onFolderContextMenu: (folder: WorkspaceFolder, event: React.MouseEvent) => void;
 }
 
@@ -70,6 +69,7 @@ export function DesktopIcons({
   onMoveResource,
   onDesktopContextMenu,
   onFolderContextMenu,
+  onSummarizeFolder,
 }: DesktopIconsProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -88,6 +88,24 @@ export function DesktopIcons({
   const nextPositionRef = useRef<Position | null>(null);
   const frameRef = useRef(0);
   const suppressClickRef = useRef(false);
+
+  // Give a second click, drag or menu gesture time to cancel before sharing a folder.
+  const summaryTimer = useRef<number>();
+  const cancelSummary = useCallback(() => {
+    window.clearTimeout(summaryTimer.current);
+    summaryTimer.current = undefined;
+  }, []);
+  useEffect(() => {
+    window.addEventListener('pointerdown', cancelSummary, true);
+    window.addEventListener('keydown', cancelSummary, true);
+    window.addEventListener('blur', cancelSummary);
+    return () => {
+      cancelSummary();
+      window.removeEventListener('pointerdown', cancelSummary, true);
+      window.removeEventListener('keydown', cancelSummary, true);
+      window.removeEventListener('blur', cancelSummary);
+    };
+  }, [cancelSummary]);
 
   const items: DesktopItem[] = useMemo(
     () => [
@@ -322,16 +340,24 @@ export function DesktopIcons({
           ? folders.find((f) => `folder-${f.id}` === item.id)
           : undefined;
         return (
-          <Fragment key={item.id}>
           <button
+            key={item.id}
             type="button"
             onPointerDown={(event) => beginDrag(event, item, position)}
+            onClick={(event) => {
+              cancelSummary();
+              if (!folderMatch || suppressClickRef.current || event.detail > 1 ||
+                  event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+              summaryTimer.current = window.setTimeout(() => onSummarizeFolder(folderMatch), 450);
+            }}
             onDoubleClick={() => {
+              cancelSummary();
               if (!suppressClickRef.current) item.open();
             }}
             onContextMenu={(event) => {
               event.preventDefault();
               event.stopPropagation();
+              cancelSummary();
               setSelected(item.id);
               if (folderMatch) {
                 onFolderContextMenu(folderMatch, event);
@@ -363,7 +389,7 @@ export function DesktopIcons({
               }
             }}
             title={item.id.startsWith('folder-')
-              ? `Double-click to open ${item.label}. Drag to move or drop a save here.`
+              ? `Click to summarize with FRIDAY using Gemini. Double-click to open ${item.label}. Drag to move or drop a save here.`
               : `Double-click to open ${item.label}. Drag to move.`}
             style={{ left: position.x, top: position.y }}
             className={`group absolute flex w-[84px] flex-col items-center gap-1 rounded-xl px-1 py-1.5 outline-none transition-colors ${
@@ -399,13 +425,6 @@ export function DesktopIcons({
               {item.label}
             </span>
           </button>
-          {active && folderMatch && (
-            <div className="absolute z-20 rounded-xl bg-app-panel p-1 shadow-lg"
-              style={{ left: Math.min(Math.max(0, size.width - 170),position.x), top: position.y > 45 ? position.y - 41 : position.y + 87 }}>
-              <FridayButton target={{ type: 'folder', id: folderMatch.id, title: folderMatch.name }}/>
-            </div>
-          )}
-          </Fragment>
         );
       })}
     </div>

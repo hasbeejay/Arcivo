@@ -1,3 +1,4 @@
+import { categories, isWatchable, type Category } from '../../../api/src/modules/scraper/catalog';
 import { captureTabPreview } from '../lib/capture';
 import { useEffect, useState } from 'react';
 import {
@@ -64,13 +65,14 @@ function initials(name: string): string {
 }
 
 function kindIcon(kind?: string) {
-  if (kind === 'music') return Music2;
-  if (kind === 'video') return PlayCircle;
+  if (kind === 'music' || kind === 'podcast') return Music2;
+  if (kind && isWatchable(kind)) return PlayCircle;
   return FileText;
 }
 
 function kindLabel(kind?: string, resourceType?: string): string {
   const value = (kind || resourceType || 'article').toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(categories,value)) return categories[value as Category];
   if (value === 'general') return 'Link';
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
@@ -85,6 +87,8 @@ export default function Popup() {
     title: 'Loading current tab...',
     url: '',
   });
+  const [customKind, setCustomKind] = useState<Category | ''>('');
+  const [customTitle, setCustomTitle] = useState('');
   const [urlInput, setUrlInput] = useState('');
   const [pageHints, setPageHints] = useState<PageMetadata | undefined>(undefined);
   const [preview, setPreview] = useState<ResourcePreview | null>(null);
@@ -225,11 +229,15 @@ export default function Popup() {
 
   const handleUrlChange = (value: string) => {
     setUrlInput(value);
+    setCustomKind('');
+    setCustomTitle('');
     clearPreviewState();
   };
 
   const useCurrentTab = () => {
     setUrlInput(tabInfo.url);
+    setCustomKind('');
+    setCustomTitle('');
     clearPreviewState();
   };
 
@@ -334,6 +342,8 @@ export default function Popup() {
     try {
       const activeTabUrl = sameUrl(normalized, tabInfo.url) ? tabInfo.url : '';
       const saved = await saveResource(session.token, {
+        kind: customKind || undefined,
+        title: customTitle.trim() || undefined,
         url: normalized,
         ...(tabPreview && normalized === tabInfo.url ? { tabPreview } : {}),
         folderId: selectedFolder || undefined,
@@ -397,11 +407,11 @@ export default function Popup() {
     );
   }
 
-  const PreviewIcon = kindIcon(preview?.kind || preview?.resourceType);
+  const PreviewIcon = kindIcon(customKind || preview?.kind || preview?.resourceType);
   const activeTabSelected = Boolean(tabInfo.url && sameUrl(urlInput, tabInfo.url));
   const artwork = tabPreview || (!imageFailed ? preview?.thumbnailUrl : null);
   const metadataTitle =
-    preview?.title ||
+    customTitle.trim() || preview?.title ||
     (previewLoading
       ? 'Fetching link metadata…'
       : activeTabSelected && tabInfo.title
@@ -487,7 +497,7 @@ export default function Popup() {
           />
         </div>
         <p className="text-[10px] leading-relaxed text-brand-ink-400">
-          Works with YouTube, Spotify, Instagram, TikTok, books, articles and any website.
+          Save Netflix titles, podcasts, courses, games and other web links.
         </p>
       </div>
 
@@ -510,7 +520,7 @@ export default function Popup() {
               className="h-full w-full object-contain"
             />
             <span className="absolute left-2 top-2 rounded-md border border-white/20 bg-black/45 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white backdrop-blur-sm">
-              {tabPreview ? 'Screenshot' : kindLabel(preview?.kind, preview?.resourceType)}
+              {tabPreview ? 'Screenshot' : kindLabel(customKind || preview?.kind, preview?.resourceType)}
             </span>
           </div>
         ) : null}
@@ -562,7 +572,7 @@ export default function Popup() {
             {preview && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <span className="rounded-full border border-brand-sage-400/25 bg-brand-sage-400/10 px-1.5 py-0.5 text-[9px] font-medium text-brand-sage-300">
-                  {kindLabel(preview.kind, preview.resourceType)}
+                  {kindLabel(customKind || preview.kind, preview.resourceType)}
                 </span>
                 {duration && (
                   <span className="rounded-full border border-brand-coral-400/25 bg-brand-coral-400/10 px-1.5 py-0.5 text-[9px] font-medium text-brand-coral-300">
@@ -587,6 +597,21 @@ export default function Popup() {
           </p>
         )}
       </div>
+
+      {!savedResource && <div className="grid grid-cols-2 gap-2 text-[11px] text-brand-ink-100">
+        <label>Category
+          <select aria-label="Category" value={customKind} disabled={loading}
+            onChange={e => setCustomKind(e.target.value as Category | '')}
+            className="mt-1 w-full rounded-lg bg-brand-ink-800 p-2">
+            <option value="">Auto{preview ? ' · ' + kindLabel(preview.kind) : ''}</option>
+            {Object.entries(categories).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <label>Title (optional)
+          <input value={customTitle} onChange={e => setCustomTitle(e.target.value)} maxLength={300}
+            disabled={loading} placeholder="Use page title" className="mt-1 w-full rounded-lg bg-brand-ink-800 p-2"/>
+        </label>
+      </div>}
 
       {/* Destination Folder Selector */}
       <div className="space-y-1.5">

@@ -1,3 +1,4 @@
+import { categories, watchLabels } from '../../scraper/catalog.js';
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -24,7 +25,10 @@ class RulesDto {
   @IsOptional() @IsBoolean() liked?: boolean;
   @IsOptional() @IsBoolean() annotated?: boolean;
   @IsOptional()
-  @IsIn(['article', 'video', 'book', 'paper', 'code', 'thread', 'music'])
+  @IsIn(Object.keys(watchLabels))
+  watchStatus?: string;
+  @IsOptional()
+  @IsIn(Object.keys(categories))
   kind?: string;
   @IsOptional()
   @IsString()

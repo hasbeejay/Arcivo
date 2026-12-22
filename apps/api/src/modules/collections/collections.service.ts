@@ -22,6 +22,7 @@ const collectionInclude = {
           faviconUrl: true,
           folderId: true,
           isFavorite: true,
+          watchStatus: true,
           createdAt: true,
         },
       },

@@ -1,3 +1,4 @@
+import { OverviewStage } from './WindowOverview';
 import { FridayWindow } from './FridayWindow';
 import { ItemMenus } from './ItemMenu';
 import { Friday, Tools, type Tool } from './Friday';
@@ -8,7 +9,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
   ArrowDownAZ,
-  CheckCircle2,
+
   Folder as FolderIcon,
   Image as ImageIcon,
   Layers,
@@ -17,7 +18,7 @@ import {
   RotateCcw,
   Sparkles,
   Trash2,
-  X,
+
 } from 'lucide-react';
 import { useAuthStore } from '../store/auth';
 import { useTheme } from '../hooks/useTheme';
@@ -64,11 +65,7 @@ import { NotesWindow } from './NotesWindow';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import type { FinderLocation } from './types';
 
-interface Toast {
-  title: string;
-  body: string;
-  tone: 'success' | 'error';
-}
+import {Notifications, type Notify} from './Notifications';
 
 export default function Desktop() {
   const { isDark, toggleTheme } = useTheme();
@@ -97,7 +94,12 @@ export default function Desktop() {
   const [saveFolderId, setSaveFolderId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
-  const [toast, setToast] = useState<Toast | null>(null);
+  const [center,setCenter] = useState(false);
+  const [badge,setBadge] = useState(0);
+  const [seasonUrl, setSeasonUrl] = useState('');
+  const [trailTitle,setTrailTitle] = useState('');
+  const notices = useRef<Notify>(null);
+  const notify: Notify = (...args) => notices.current?.(...args);
   const [desktopMenu, setDesktopMenu] = useState<{ x: number; y: number } | null>(null);
   const [folderMenu, setFolderMenu] = useState<{
     folder: WorkspaceFolder;
@@ -122,7 +124,7 @@ export default function Desktop() {
   const [dialogName, setDialogName] = useState('');
   const [dialogBusy, setDialogBusy] = useState(false);
 
-  const toastTimer = useRef<number | null>(null);
+
   const autoOpened = useRef(false);
   const compactRef = useRef(compact);
 
@@ -195,19 +197,9 @@ export default function Desktop() {
     };
   }, [refit]);
 
-  useEffect(() => {
-    return () => {
-      if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    };
-  }, []);
-
-  const notify = (title: string, body: string, tone: 'success' | 'error' = 'success') => {
-    setToast({ title, body, tone });
-    if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 3400);
-  };
-
   const openSave = (folderId?: string) => {
+    setTrailTitle('');
+    setSeasonUrl('');
     setSaveFolderId(folderId ?? null);
     setSaveOpen(true);
   };
@@ -358,7 +350,7 @@ export default function Desktop() {
           if (added.some(item => item.note)) setNotesRevision(value => value + 1);
           setResources(current => [...added.filter(a => !current.some(r => r.id === a.id)), ...current]);
           void fetchTags().then(setTags).catch(() => {});
-          notify(added.length === 1 ? 'New save' : `${added.length} new saves`, added[0].title);
+          notify(added.length === 1 ? 'New save' : `${added.length} new saves`, added[0].title, 'success', added[0].id);
         } catch {
           // Keep the current workspace available until the next focus event.
         }
@@ -380,6 +372,8 @@ export default function Desktop() {
     const folder = folders.find((item) => item.id === draft.folderId) ?? folders[0];
     const created = await createResource({
       url: draft.url,
+      title: draft.title,
+      kind: draft.kind,
       folderId: draft.folderId || folder?.id,
       tags: draft.tags,
       note: draft.note,
@@ -389,7 +383,7 @@ export default function Desktop() {
     if (draft.note) setNotesRevision(v => v + 1);
     if (folder) navigateFinder({ type: 'folder', id: folder.id });
     else navigateFinder({ type: 'smart', id: 'all' });
-    notify(`Saved to ${folder?.name ?? 'your archive'}`, created.title);
+    notify(`Saved to ${folder?.name ?? 'your archive'}`, created.title, 'success', created.id);
     try {
       setTags(await fetchTags());
     } catch {
@@ -698,6 +692,9 @@ export default function Desktop() {
     },
   ];
 
+  const summarizeFolder = (folder: WorkspaceFolder) =>
+    setTool({ type: 'friday', target: { type: 'folder', id: folder.id, title: folder.name } });
+
   const folderMenuItems: ContextMenuEntry[] = folderMenu
     ? [
         {
@@ -708,9 +705,7 @@ export default function Desktop() {
         },
         {
           id: 'friday-folder', label: 'Open with FRIDAY', icon: Sparkles,
-          onSelect: () => setTool({ type: 'friday', target: {
-            type: 'folder', id: folderMenu.folder.id, title: folderMenu.folder.name,
-          } }),
+          onSelect: () => summarizeFolder(folderMenu.folder),
         },
         { type: 'divider' },
         {
@@ -779,7 +774,9 @@ export default function Desktop() {
     <Tools.Provider value={setTool}>
     <ItemMenus resources={resources} notes={notebook.notes} openSave={setActiveId}
       openNote={openFinderNote} favorite={handleToggleFavorite}>
-    <div className="relative h-screen w-screen select-none overflow-hidden bg-app-bg text-app-text">
+    <OverviewStage windows={windows} active={focusedWindowId} restore={restore}
+      blocked={!!(activeId || saveOpen || spotlightOpen || dialog || tool || center ||
+        desktopMenu || folderMenu || collectionMenu)}>
       <div
         aria-hidden="true"
         data-wallpaper={wallpaper}
@@ -801,6 +798,9 @@ export default function Desktop() {
       </div>
 
       <MenuBar
+        badge={badge}
+        center={center}
+        toggleCenter={() => setCenter(v => !v)}
         activeApp={activeApp}
         activeTitle={activeWindow?.title ?? 'Arcivo Desktop'}
         compact={compact}
@@ -830,6 +830,7 @@ export default function Desktop() {
           onOpenFinder={openNewFinder}
           onOpenNotes={openNotes}
           onMoveResource={(resourceId, folderId) => void handleMoveResource(resourceId, folderId)}
+          onSummarizeFolder={summarizeFolder}
           onDesktopContextMenu={handleDesktopContextMenu}
           onFolderContextMenu={handleFolderContextMenu}
         />
@@ -1099,6 +1100,14 @@ export default function Desktop() {
       </AnimatePresence>
 
       <ResourceDrawer
+        library={resources}
+        onRelated={setActiveId}
+        onAttach={(title, url) => {
+          setActiveId(null);
+          openSave(activeResource?.folderId);
+          setTrailTitle(title);
+          setSeasonUrl(url ?? '');
+        }}
         resource={activeResource}
         folder={activeFolder}
         folders={folders}
@@ -1107,7 +1116,7 @@ export default function Desktop() {
           setResources(list => list.map(r => r.id === id ? updated : r));
           if (changes.tags) void fetchTags().then(setTags).catch(() => {});
           setNotesRevision(v => v + 1);
-          notify('Changes saved', updated.title);
+          notify(changes.trail ? 'Trail updated' : 'Changes saved', updated.title, 'success', updated.id);
         }}
         onDelete={async id => {
           await deleteResource(id);
@@ -1127,6 +1136,8 @@ export default function Desktop() {
       />
 
       <SaveModal
+        initialTitle={trailTitle}
+        seasonUrl={seasonUrl}
         onExisting={id => {
           if (!resources.some(item => item.id === id)) setReloadKey(key => key + 1);
           setActiveId(id);
@@ -1138,43 +1149,9 @@ export default function Desktop() {
         onSave={handleSave}
       />
 
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            key="toast"
-            initial={{ opacity: 0, y: -12, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8, scale: 0.98 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-            className={`pointer-events-auto absolute top-9 z-[100] flex w-[min(380px,calc(100vw-24px))] items-start gap-2.5 rounded-xl border border-app-border/12 bg-app-panel/95 px-3 py-2.5 shadow-2xl backdrop-blur-2xl ${
-              compact ? 'left-1/2 -translate-x-1/2' : 'right-3'
-            }`}>
-            <span
-              className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
-                toast.tone === 'success'
-                  ? 'bg-brand-sage-500/15 text-brand-sage-700 dark:text-brand-sage-300'
-                  : 'bg-brand-berry-500/15 text-brand-berry-600 dark:text-brand-coral-300'
-              }`}>
-              {toast.tone === 'success' ? (
-                <CheckCircle2 className="h-3.5 w-3.5" />
-              ) : (
-                <AlertCircle className="h-3.5 w-3.5" />
-              )}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[11.5px] font-bold text-app-text">{toast.title}</p>
-              <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-relaxed text-app-muted">{toast.body}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              aria-label="Dismiss notification"
-              className="rounded-md p-0.5 text-app-subtle transition-colors hover:text-app-text">
-              <X className="h-3 w-3" />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <Notifications key={user?.id} account={user?.id ?? ''} ref={notices} badge={setBadge}
+        open={center} close={() => setCenter(false)} visit={setActiveId}
+        exists={id => resources.some(r => r.id === id)} />
 
       <div className="pointer-events-none absolute bottom-24 left-4 z-0 hidden items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.18em] text-app-subtle/70 lg:flex">
         <Sparkles className="h-3 w-3" />
@@ -1191,7 +1168,7 @@ export default function Desktop() {
         </div>
       )}
 
-      {tool?.type === 'friday' && <Friday target={tool.target} flush={notebook.flush}
+      {tool?.type === 'friday' && <Friday key={tool.target.type + tool.target.id} target={tool.target} flush={notebook.flush}
         collections={collections.filter(c => {
           const ids = new Set(c.resourceIds);
           return resources.some(r => r.folderId === tool.target.id && ids.has(r.id));
@@ -1213,7 +1190,7 @@ export default function Desktop() {
       <div className="sr-only" aria-live="polite">
         {activeWindow ? `${activeWindow.title} is focused` : 'Arcivo desktop'}
       </div>
-    </div>
+    </OverviewStage>
     </ItemMenus>
     </Tools.Provider>
   );

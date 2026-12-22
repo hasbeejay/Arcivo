@@ -1,5 +1,6 @@
+import { isWatchable, netflixId } from '../scraper/catalog.js';
 import { noteTitle } from '../notes/note-title.js';
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, ResourceType } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
@@ -21,6 +22,8 @@ import { UpdateResourceDto } from './dto/update-resource.dto.js';
 // Preserve meaningful query values and hash-based application routes.
 export function archiveKey(raw: string) {
   const url = new URL(raw);
+  const netflix = netflixId(url);
+  if (netflix) return 'netflix:' + netflix;
   for (const key of [...url.searchParams.keys()]) {
     if (/^(utm_.*|fbclid|gclid|msclkid)$/i.test(key)) url.searchParams.delete(key);
   }
@@ -45,6 +48,20 @@ const READING_MINUTES: Record<ResourceType, number> = {
   CODE: 8,
   THREAD: 5,
   MUSIC: 3,
+  MOVIE: 0,
+  SERIES: 0,
+  EPISODE: 0,
+  STREAMING: 0,
+  PODCAST: 0,
+  GAME: 0,
+  COURSE: 0,
+  PRODUCT: 0,
+  RECIPE: 0,
+  PLACE: 0,
+  EVENT: 0,
+  DOCUMENT: 0,
+  IMAGE: 0,
+  APP: 0,
   GENERAL: 5,
 };
 
@@ -56,19 +73,30 @@ const SCRAPED_TYPE: Record<ScrapedMetadata['resourceType'], ResourceType> = {
   code: ResourceType.CODE,
   thread: ResourceType.THREAD,
   music: ResourceType.MUSIC,
+  movie: ResourceType.MOVIE,
+  series: ResourceType.SERIES,
+  episode: ResourceType.EPISODE,
+  streaming: ResourceType.STREAMING,
+  podcast: ResourceType.PODCAST,
+  game: ResourceType.GAME,
+  course: ResourceType.COURSE,
+  product: ResourceType.PRODUCT,
+  recipe: ResourceType.RECIPE,
+  place: ResourceType.PLACE,
+  event: ResourceType.EVENT,
+  document: ResourceType.DOCUMENT,
+  image: ResourceType.IMAGE,
+  app: ResourceType.APP,
   general: ResourceType.GENERAL,
 };
 
-const KIND_BY_SCRAPED: Record<ScrapedMetadata['resourceType'], string> = {
-  article: 'article',
-  video: 'video',
-  book: 'book',
-  paper: 'paper',
-  code: 'code',
-  thread: 'thread',
-  music: 'music',
-  general: 'article',
-};
+function defaultWatchStatus(kind: ResourceType, previous?: ResourceType) {
+  if (!isWatchable(kind)) return null;
+  // Leave explicit statuses (including cleared ones) alone when refining a title.
+  const titles: ResourceType[] = ['MOVIE', 'SERIES', 'EPISODE', 'STREAMING'];
+  if (titles.includes(kind) && (!previous || !isWatchable(previous))) return 'later';
+  return undefined;
+}
 
 function deriveResourceType(url: string): ResourceType {
   const inferred = inferResourceTypeFromUrl(url);
@@ -288,7 +316,7 @@ export class ResourcesService {
       title: cleanText(meta.title, 300),
       description: cleanText(meta.description, 1200),
       resourceType,
-      kind: KIND_BY_SCRAPED[meta.resourceType] ?? 'article',
+      kind: meta.resourceType === 'general' ? 'article' : meta.resourceType,
       thumbnailUrl: meta.thumbnailUrl ?? null,
       faviconUrl: meta.faviconUrl ?? null,
       siteName: meta.siteName ?? null,
@@ -302,6 +330,7 @@ export class ResourcesService {
   private normalizeHints(raw?: PageMetadataDto | PageMetadataHints): PageMetadataHints | undefined {
     if (!raw) return undefined;
     const hints: PageMetadataHints = {};
+    if (raw.kind) hints.kind = raw.kind;
     if (raw.title?.trim()) hints.title = cleanText(raw.title, 300);
     if (raw.description?.trim()) hints.description = cleanText(raw.description, 1200);
     const thumbnailUrl = resolveHttpUrl(raw.thumbnailUrl);
@@ -316,6 +345,7 @@ export class ResourcesService {
   private metadataFromHints(url: string, hints: PageMetadataHints): ScrapedMetadata {
     const inferred = inferResourceTypeFromUrl(url);
     const meta = buildFallbackMetadata(url, {
+      resourceType: hints.kind,
       title: hints.title,
       description: hints.description,
       thumbnailUrl: hints.thumbnailUrl,
@@ -351,6 +381,7 @@ export class ResourcesService {
     const author = preferHints ? hints.author || scraped.author : scraped.author || hints.author;
     return {
       ...scraped,
+      resourceType: hints.kind && ['streaming','article','general','video'].includes(scraped.resourceType) ? hints.kind : scraped.resourceType,
       title: title || scraped.title,
       description,
       thumbnailUrl,
@@ -428,11 +459,15 @@ export class ResourcesService {
       return this.toResponse(existing);
     }
 
-    const resourceType = SCRAPED_TYPE[meta.resourceType] ?? existing.resourceType;
+    const detected = SCRAPED_TYPE[meta.resourceType];
+    const resourceType = existing.typeLocked ||
+      (['MOVIE','SERIES','EPISODE'].includes(existing.resourceType) && ['STREAMING','GENERAL','ARTICLE','VIDEO'].includes(detected))
+      ? existing.resourceType : detected;
     const updated = await this.prisma.resource.update({
       where: { id },
       data: {
-        title: cleanText(meta.title || existing.title, 300),
+        title: existing.titleLocked ? existing.title : cleanText(meta.title || existing.title, 300),
+        watchStatus: defaultWatchStatus(resourceType, existing.resourceType),
         description: cleanText(meta.description, 1200) || existing.description,
         thumbnailUrl: existing.thumbnailUrl?.startsWith('data:image/')
           ? existing.thumbnailUrl : meta.thumbnailUrl ?? existing.thumbnailUrl,
@@ -477,6 +512,9 @@ export class ResourcesService {
           userId,
           url,
           title: cleanText(title || titleFromUrl(url), 300),
+          titleLocked: !!dto.title?.trim(),
+          typeLocked: !!dto.resourceType,
+          watchStatus: defaultWatchStatus(resourceType),
           description: cleanText(description, 1200) || null,
           resourceType,
           folderId: dto.folderId ?? null,
@@ -511,22 +549,27 @@ export class ResourcesService {
   async update(userId: string, id: string, dto: UpdateResourceDto) {
     const existing = await this.prisma.resource.findFirst({
       where: { id, userId },
-      select: { id: true },
+      select: { id: true, resourceType: true, durationMinutes: true },
     });
 
     if (!existing) {
       throw new NotFoundException('Resource not found.');
     }
 
+    const kind = dto.resourceType ?? existing.resourceType;
+    if (dto.watchStatus && !isWatchable(kind)) throw new BadRequestException('Only video saves have a watch status.');
     if (dto.folderId) await this.assertFolder(userId, dto.folderId);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.resource.update({
         where: { id },
         data: {
-          ...(dto.title !== undefined ? { title: dto.title.trim().slice(0, 300) } : {}),
+          ...(dto.title !== undefined ? { title: dto.title.trim().slice(0, 300), titleLocked: true } : {}),
           ...(dto.description !== undefined ? { description: dto.description.trim() || null } : {}),
-          ...(dto.resourceType !== undefined ? { resourceType: dto.resourceType } : {}),
+          ...(dto.resourceType ? { resourceType: kind, typeLocked: true,
+            readingMinutes: existing.durationMinutes ?? READING_MINUTES[kind] } : {}),
+          trail: dto.trail,
+          watchStatus: dto.watchStatus !== undefined ? dto.watchStatus : defaultWatchStatus(kind, existing.resourceType),
           ...(dto.isFavorite !== undefined ? { isFavorite: dto.isFavorite } : {}),
           ...(dto.folderId !== undefined ? { folderId: dto.folderId } : {}),
         },
@@ -628,6 +671,8 @@ export class ResourcesService {
       title: resource.title,
       description: resource.description ?? '',
       resourceType: resource.resourceType,
+      trail: resource.trail,
+      watchStatus: resource.watchStatus,
       folderId: resource.folderId,
       folder: resource.folder
         ? {

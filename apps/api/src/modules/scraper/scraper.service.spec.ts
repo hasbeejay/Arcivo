@@ -146,6 +146,53 @@ describe('ScraperService', () => {
     expect(scraperService).toBeDefined();
   });
 
+  it.each([
+    ['www.netflix.com/title/123', 'streaming'],
+    ['www.primevideo.com/detail/id', 'streaming'],
+    ['www.disneyplus.com/series/river', 'series'],
+    ['tv.apple.com/us/movie/river/id', 'movie'],
+    ['www.hulu.com/episode/123', 'episode'],
+    ['www.themoviedb.org/tv/123', 'series'],
+    ['open.spotify.com/show/id', 'podcast'],
+    ['podcasts.apple.com/show/example', 'podcast'],
+    ['store.steampowered.com/app/123', 'game'],
+    ['www.coursera.org/learn/analysis', 'course'],
+    ['apps.apple.com/app/example', 'app'],
+    ['www.etsy.com/listing/123', 'product'],
+    ['www.eventbrite.com/e/show', 'event'],
+    ['maps.app.goo.gl/abc', 'place'],
+    ['example.org/recipes/eggs', 'recipe'],
+    ['example.org/notes.pdf', 'document'],
+    ['example.org/cat.jpg', 'image'],
+    ['example.org/video.mp4', 'video'],
+    ['example.org/book.epub', 'book'],
+    ['notnetflix.com/title/123', 'article'],
+  ])('classifies %s as %s', (path, expected) => {
+    expect(inferResourceTypeFromUrl('https://' + path)).toBe(expected);
+  });
+
+  it('uses a Netflix public title page for a playback link and prefers the series over its trailer', async () => {
+    mockedAxios.get.mockResolvedValueOnce({ data: `
+      <meta property="og:type" content="video.other">
+      <script type="application/ld+json">{"@graph":[
+        {"@type":"VideoObject","name":"Trailer","duration":"PT2M","image":"/trailer.jpg"},
+        {"@type":"TVSeries","name":"North","image":"/north.jpg","description":"A story","creator":{"name":"Sam"}}
+      ]}</script>` });
+    const url = 'https://www.netflix.com/watch/123?trackId=456';
+    const result = await scraperService.scrapeUrl(url);
+    expect(mockedAxios.get).toHaveBeenCalledWith('https://www.netflix.com/title/123',expect.anything());
+    expect(result).toMatchObject({ url, title:'North', author:'Sam', siteName:'Netflix', resourceType:'series',
+      thumbnailUrl:'https://www.netflix.com/north.jpg' });
+  });
+
+  it('extracts movie runtime, director, art and episode types', () => {
+    const result = parseHtmlMetadata(`<script type="application/ld+json">
+      {"@type":"Movie","name":"Ocean","image":"/o.jpg","duration":"PT1H45M","director":{"name":"Lee"}}
+      </script>`, 'https://example.org');
+    expect(result).toMatchObject({resourceType:'movie',author:'Lee',durationMinutes:105,thumbnailUrl:'https://example.org/o.jpg'});
+    expect(parseHtmlMetadata('<meta property="og:type" content="video.episode">','https://example.org').resourceType).toBe('episode');
+  });
+
   it('uses YouTube oEmbed when no API key is configured', async () => {
     mockedAxios.get.mockResolvedValueOnce({
       data: {

@@ -1,6 +1,6 @@
 import { ItemMenuButton } from './ItemMenu';
 import { FridayButton, Tools } from './Friday';
-import { Network, WandSparkles } from 'lucide-react';
+import { Network, WandSparkles, Tv } from 'lucide-react';
 import type { WorkspaceNote } from '../lib/notes';
 import { useContext, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
@@ -37,6 +37,7 @@ import {
 } from '../data/workspace';
 import type { ResourceQueryInput } from '../lib/resources';
 import {
+  kindTitles,
   locationTitle,
   sameLocation,
   type FinderLocation,
@@ -93,27 +94,23 @@ const emptyFilters: Filters = { type: '', tags: [], favorite: false, folderId: '
 const smartItems: SmartItem[] = [
   { id: 'all', label: 'All Saves', icon: Layers },
   { id: 'liked', label: 'Liked', icon: Star },
+  { id: 'watchlist', label: 'Watchlist', icon: Tv },
   { id: 'recent', label: 'Recent', icon: Clock },
   { id: 'notes', label: 'Notes', icon: StickyNote },
 ];
 
-const kindOrder: ResourceKind[] = ['article', 'video', 'book', 'paper', 'code', 'thread', 'music'];
-
-const kindPlural: Record<ResourceKind, string> = {
-  article: 'Articles',
-  video: 'Videos',
-  book: 'Books',
-  paper: 'Papers',
-  code: 'Code',
-  thread: 'Threads',
-  music: 'Music',
-};
+const kindOrder = Object.keys(kindTitles) as ResourceKind[];
 
 const viewCopy: Record<SmartView, { subtitle: string; emptyTitle: string; empty: string }> = {
   all: {
     subtitle: 'Everything you have archived, in one place.',
     emptyTitle: 'Your archive is empty',
     empty: 'Save your first page and it will show up here.',
+  },
+  watchlist: {
+    subtitle: 'Movies, series, episodes and videos you plan to watch or have started.',
+    emptyTitle: 'Your watchlist is empty',
+    empty: 'Archive a movie or series, or add a video from its details.',
   },
   liked: {
     subtitle: 'The saves you keep coming back to.',
@@ -375,6 +372,8 @@ export function Finder({
     return counts;
   }, [folders, resources]);
 
+  const watchlist = useMemo(() => resources.filter(item =>
+    item.watchStatus === 'later' || item.watchStatus === 'watching'), [resources]);
   const favouriteCount = useMemo(
     () => resources.filter((resource) => resource.isFavorite).length,
     [resources],
@@ -393,6 +392,7 @@ export function Finder({
     [resources, recentSince],
   );
   const baseList = useMemo(() => {
+    if (location.type === 'smart' && location.id === 'watchlist') return watchlist;
     if (location.type === 'smart' && location.id === 'recent') return recent;
     if (location.type === 'collection') {
       const collection = collections.find((item) => item.id === location.id);
@@ -410,7 +410,7 @@ export function Finder({
       if (location.type === 'folder') return resource.folderId === location.id;
       return resource.kind === location.id;
     });
-  }, [collections, location, resources, recent]);
+  }, [collections, location, resources, recent, watchlist]);
 
   const visible = useMemo(() => {
     if (serverActive && serverResults !== null) {
@@ -533,7 +533,7 @@ export function Finder({
 
   const smartRows = smartItems.map((item) => {
     const count =
-      item.id === 'liked' ? favouriteCount : item.id === 'notes' ? noteCount : item.id === 'recent' ? recent.length : resources.length;
+      item.id === 'watchlist' ? watchlist.length : item.id === 'liked' ? favouriteCount : item.id === 'notes' ? noteCount : item.id === 'recent' ? recent.length : resources.length;
     return { ...item, count };
   });
 
@@ -567,7 +567,7 @@ export function Finder({
         </SidebarGroup>
 
         <SidebarGroup label="Library">
-          {kindOrder.map((kind) => {
+          {kindOrder.filter(kind => kindCounts[kind] || (location.type === 'kind' && location.id === kind)).map((kind) => {
             const meta = kindMeta[kind];
             const Icon = meta.icon;
             return (
@@ -575,7 +575,7 @@ export function Finder({
                 key={kind}
                 active={sameLocation(location, { type: 'kind', id: kind })}
                 icon={Icon}
-                label={kindPlural[kind]}
+                label={kindTitles[kind]}
                 count={kindCounts[kind] ?? 0}
                 onClick={() => onNavigate({ type: 'kind', id: kind })}
               />
@@ -910,7 +910,7 @@ export function Finder({
               <div
                 role="dialog"
                 aria-label="Filter saves"
-                className="absolute right-0 top-full z-40 mt-1.5 w-[290px] max-w-[calc(100vw-24px)] rounded-xl border border-app-border/15 bg-app-panel/95 p-3 text-left shadow-2xl backdrop-blur-lg">
+                className="absolute right-0 top-full z-40 mt-1.5 max-h-[min(52vh,390px)] overflow-y-auto w-[290px] max-w-[calc(100vw-24px)] rounded-xl border border-app-border/15 bg-app-panel/95 p-3 text-left shadow-2xl backdrop-blur-lg">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-app-subtle">Filters</span>
                   <button

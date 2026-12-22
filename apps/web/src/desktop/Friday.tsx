@@ -1,5 +1,6 @@
 import {
   createContext,
+  memo,
   useContext,
   useEffect,
   useRef,
@@ -8,13 +9,19 @@ import {
 } from "react";
 import {
   ArrowUp,
+  Square,
+  Copy,
+  Check,
+  RotateCcw,
   Cloud,
   Maximize2,
   Minimize2,
   Sparkles,
   X,
 } from "lucide-react";
-import { api, apiErrorMessage } from "../lib/api";
+import Markdown from "react-markdown";
+import { streamReply } from "../lib/friday";
+import { apiErrorMessage } from "../lib/api";
 import type { WorkspaceCollection } from "../data/workspace";
 import "./workspace-tools.css";
 
@@ -163,6 +170,45 @@ export function Friday({
   );
 }
 
+function AnswerText({ text }: { text: string }) {
+  return (
+    <Markdown skipHtml disallowedElements={["img", "a"]} unwrapDisallowed>
+      {text}
+    </Markdown>
+  );
+}
+
+const Reply = memo(function Reply({ text }: { text: string }) {
+  const [label, setLabel] = useState("Copy");
+  const reset = useRef<number>();
+  useEffect(() => () => window.clearTimeout(reset.current), []);
+  return (
+    <div className="friday-answer" data-from="FRIDAY">
+      <div className="reply-label">
+        <Sparkles size={13} /> FRIDAY
+        <button
+          type="button"
+          aria-label="Copy response"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(text);
+              setLabel("Copied");
+            } catch {
+              setLabel("Copy failed");
+            }
+            window.clearTimeout(reset.current);
+            reset.current = window.setTimeout(() => setLabel("Copy"), 1800);
+          }}
+        >
+          {label === "Copied" ? <Check size={13} /> : <Copy size={13} />}
+          {label}
+        </button>
+      </div>
+      <AnswerText text={text} />
+    </div>
+  );
+});
+
 export function Conversation({
   scope,
   welcome,
@@ -171,7 +217,8 @@ export function Conversation({
   expand,
   flush,
 }: {
-  scope: { type: "chat" } | { type: Target["type"]; id: string; folderId?: string };
+  scope:
+    { type: "chat" } | { type: Target["type"]; id: string; folderId?: string };
   welcome?: ReactNode;
   previous?: Line[];
   remember?: (lines: Line[]) => void;
@@ -184,6 +231,9 @@ export function Conversation({
   const [partial, setPartial] = useState(false);
   const general = scope.type === "chat";
   const [pending, setPending] = useState(!general && !previous?.length);
+  const [draft, setDraft] = useState("");
+  const [stopped, setStopped] = useState(false);
+  const follow = useRef(true);
   const lastRequest = useRef("");
   const controller = useRef<AbortController>();
   const log = useRef<HTMLDivElement>(null);
@@ -192,59 +242,108 @@ export function Conversation({
     controller.current?.abort();
     const request = new AbortController();
     controller.current = request;
+    follow.current = true;
+    setStopped(false);
+    setDraft("");
     setPending(true);
     setError("");
     try {
       if (!general && !(await flush()))
         throw new Error("Save your note before asking FRIDAY.");
       if (request.signal.aborted) return;
-      const result = await api.post(
-        "/friday",
+      const result = await streamReply(
         {
           ...scope,
           question: text,
           history: JSON.stringify(lines.slice(-10)).slice(-16000),
         },
-        { signal: request.signal, timeout: 50000 },
+        request.signal,
+        setDraft,
       );
       if (request.signal.aborted) return;
       const next = [...lines];
       if (text) next.push({ from: "You", text });
-      next.push({ from: "FRIDAY", text: result.data.answer });
+      next.push({ from: "FRIDAY", text: result.answer });
       setLines(next);
       remember?.(next);
-      if (text) setQuestion("");
-      setPartial(!!result.data.partial);
+      setPartial(!!result.partial);
     } catch (err) {
       if (!request.signal.aborted) setError(apiErrorMessage(err));
     } finally {
-      if (!request.signal.aborted) setPending(false);
+      if (!request.signal.aborted) {
+        setDraft("");
+        setPending(false);
+      }
     }
   }
   useEffect(() => {
-    const start = general || previous?.length ? undefined : window.setTimeout(() => void ask(), 0);
+    const start =
+      general || previous?.length
+        ? undefined
+        : window.setTimeout(() => void ask(), 0);
     return () => {
       window.clearTimeout(start);
       controller.current?.abort();
     };
   }, []);
   useEffect(() => {
-    if (log.current)
-      log.current.scrollTop = lines.length < 2 ? 0 : log.current.scrollHeight;
-  }, [lines, pending]);
+    const el = log.current;
+    if (!el || !follow.current) return;
+    if (lines.length < 2 && !lastRequest.current) el.scrollTop = 0;
+    else el.scrollTop = el.scrollHeight;
+  }, [lines, pending, draft]);
   return (
     <>
-      <div ref={log} className="friday-log" role="log">
-        {!lines.length && !pending && !error && welcome}
-        {lines.map((line, i) => (
-          <p key={i} data-from={line.from}>
-            {line.text}
-          </p>
-        ))}
-        {pending && (
-          <p className="motion-safe:animate-pulse">
+      <div
+        ref={log}
+        className="friday-log"
+        role="log"
+        aria-busy={pending}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          follow.current =
+            el.scrollHeight - el.clientHeight - el.scrollTop < 48;
+        }}
+      >
+        {!lines.length && !pending && !error && !stopped && welcome}
+        {lines.map((line, i) =>
+          line.from === "You" ? (
+            <p key={i} data-from="You">
+              {line.text}
+            </p>
+          ) : (
+            <Reply key={i} text={line.text} />
+          ),
+        )}
+        {(pending || stopped || error) && lastRequest.current && (
+          <p data-from="You">{lastRequest.current}</p>
+        )}
+        {pending && !draft && (
+          <div className="friday-wait" role="status">
+            <span aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
             {lastRequest.current ? "Thinking…" : "Reading your selection…"}
-          </p>
+          </div>
+        )}
+        {draft && (
+          <div className="friday-draft friday-answer" data-streaming={pending}>
+            <div className="reply-label">
+              <Sparkles size={13} /> FRIDAY
+            </div>
+            <AnswerText text={draft} />
+          </div>
+        )}
+        {stopped && (
+          <button
+            type="button"
+            className="friday-resume"
+            onClick={() => void ask(lastRequest.current)}
+          >
+            <RotateCcw size={13} /> Response stopped · Try again
+          </button>
         )}
         {error && (
           <p role="alert">
@@ -262,7 +361,9 @@ export function Conversation({
         Gemini ·{" "}
         {partial
           ? "Large selection shortened to an excerpt"
-          : general ? "Chat only · No archive attached" : "Selected content and chat only"}
+          : general
+            ? "Chat only · No archive attached"
+            : "Selected content and chat only"}
       </small>
       <form
         className="friday-question"
@@ -271,6 +372,7 @@ export function Conversation({
           if (!pending && question.trim()) {
             expand();
             void ask(question.trim());
+            setQuestion("");
           }
         }}
       >
@@ -284,14 +386,32 @@ export function Conversation({
             expand();
             setQuestion(e.target.value);
           }}
-          readOnly={pending}
+          autoComplete="off"
         />
-        <button
-          aria-label="Send message"
-          disabled={pending || !question.trim()}
-        >
-          <ArrowUp size={17} />
-        </button>
+        {pending ? (
+          <button
+            type="button"
+            key="stop"
+            title="Stop generating"
+            aria-label="Stop generating"
+            onClick={() => {
+              controller.current?.abort();
+              setPending(false);
+              setStopped(true);
+            }}
+          >
+            <Square size={14} fill="currentColor" />
+          </button>
+        ) : (
+          <button
+            key="send"
+            type="submit"
+            aria-label="Send message"
+            disabled={pending || !question.trim()}
+          >
+            <ArrowUp size={17} />
+          </button>
+        )}
       </form>
     </>
   );

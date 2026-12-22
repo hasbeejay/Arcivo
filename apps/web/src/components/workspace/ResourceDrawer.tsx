@@ -1,3 +1,5 @@
+import { Trail } from './Trail';
+import { isWatchable, watchLabels, type WatchStatus } from '../../data/workspace';
 import { FridayButton } from '../../desktop/Friday';
 import { ResourceEditor } from './ResourceEditor';
 import { ResourceCover } from './ResourceCover';
@@ -30,6 +32,9 @@ import {
 } from '../../data/workspace';
 
 interface ResourceDrawerProps {
+  library: WorkspaceResource[];
+  onRelated: (id: string) => void;
+  onAttach: (name: string, seasonUrl?: string) => void;
   resource: WorkspaceResource | null;
   folder?: WorkspaceFolder;
   folders: WorkspaceFolder[];
@@ -41,6 +46,7 @@ interface ResourceDrawerProps {
 }
 
 export function ResourceDrawer({
+  library, onRelated, onAttach,
   resource,
   folder,
   folders,
@@ -97,6 +103,7 @@ export function ResourceDrawer({
   }, [mode, focusNote]);
 
   useLayoutEffect(() => {
+    panel.current?.scrollTo(0, 0);
     setMode('view');
     setError('');
     setCopied(false);
@@ -315,6 +322,21 @@ export function ResourceDrawer({
                     {resource.description}
                   </p>
 
+                  {isWatchable(resource.kind) && (
+                    <div className="mt-4">
+                      <div role="group" aria-label="Watch status" className="flex gap-1 rounded-xl bg-app-hover/5 p-1">
+                        {Object.entries(watchLabels).map(([value,label]) => (
+                          <button key={value} aria-pressed={resource.watchStatus === value} disabled={busy || refreshing}
+                            title={resource.watchStatus === value ? 'Clear watch status' : label}
+                            onClick={() => void submit({ watchStatus: resource.watchStatus === value ? null : value as WatchStatus })}
+                            className="flex-1 rounded-lg py-2 text-xs font-semibold text-app-muted hover:bg-app-card/50 aria-pressed:bg-app-card aria-pressed:text-app-accent aria-pressed:shadow-sm">
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+
+                    </div>
+                  )}
                   <div className="mt-4 flex items-center gap-2">
                     <a
                       href={resource.url}
@@ -357,6 +379,9 @@ export function ResourceDrawer({
                   <div className="mt-3">
                     <FridayButton target={{ type: 'save', id: resource.id, title: resource.title }}/>
                   </div>
+                  <Trail key={resource.id} seed={resource} library={library} busy={busy || refreshing}
+                    change={trail => submit({trail})} open={onRelated} attach={onAttach}/>
+                  {error && <p role="alert" className="text-xs text-rose-500">{error}</p>}
                   {resource.aiSummary.length > 0 && (
                     <ul className="mt-4 list-inside list-disc text-sm text-app-muted">
                       {resource.aiSummary.map((line) => (

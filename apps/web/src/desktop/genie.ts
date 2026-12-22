@@ -48,7 +48,9 @@ export function useGenie(
   minimized: boolean,
   hidden: boolean,
   reduced: boolean,
+  overview = false,
 ) {
+  const inOverview = useRef(false);
   const progress = useRef(minimized ? 1 : 0);
   useLayoutEffect(() => {
     const node = ref.current;
@@ -68,7 +70,17 @@ export function useGenie(
       node.inert = minimized || hidden;
       clear();
     };
-    if (from === to || hidden || reduced) {
+    // The overview moves the outer frame. Keep the live content visible and
+    // let selection return it to the desktop without a second dock animation.
+    if (overview) {
+      clear();
+      inOverview.current = true;
+      node.style.visibility = '';
+      node.inert = true;
+      return;
+    }
+    if (inOverview.current || from === to || hidden || reduced) {
+      inOverview.current = false;
       finish();
       return;
     }
@@ -105,5 +117,5 @@ export function useGenie(
       cancelAnimationFrame(frame);
       clear();
     };
-  }, [ref, id, minimized, hidden, reduced]);
+  }, [ref, id, minimized, hidden, reduced, overview]);
 }

@@ -6,17 +6,69 @@ import {
   HttpException,
   NotFoundException,
   Post,
+  Res,
+  StreamableFile,
   ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
-import { IsIn, IsOptional, IsString, IsUUID, ValidateIf, MaxLength } from 'class-validator';
+import { Readable } from 'node:stream';
+import type { Response as ExpressResponse } from 'express';
+import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, ValidateIf, MaxLength } from 'class-validator';
 import { PrismaService } from '../database/prisma.service.js';
 import { CurrentUser } from './auth/current-user.decorator.js';
 import type { AuthRequestUser } from './auth/interfaces/jwt-payload.interface.js';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
 import { CollectionsService } from './collections/collections.service.js';
 
+interface GeminiChunk {
+  candidates?: {
+    finishReason?: string;
+    content?: { parts?: { text?: string; thought?: boolean }[] };
+  }[];
+}
+
+function visibleText(chunk: GeminiChunk) {
+  return chunk.candidates?.[0]?.content?.parts
+    ?.filter(part => !part.thought)
+    .map(part => part.text ?? '').join('') ?? '';
+}
+
+// Decode Gemini SSE across arbitrary byte boundaries. Only forward visible text.
+async function* replyStream(body: ReadableStream<Uint8Array>, partial: boolean) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  let received = false;
+  let complete = false;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      const lines = pending.split('\n');
+      pending = done ? '' : lines.pop()!;
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const json = line.slice(5).trim();
+        if (!json || json === '[DONE]') continue;
+        const chunk = JSON.parse(json) as GeminiChunk;
+        const delta = visibleText(chunk);
+        if (delta.trim()) received = true;
+        if (delta) yield JSON.stringify({ delta }) + '\n';
+        if (chunk.candidates?.[0]?.finishReason === 'STOP') complete = true;
+      }
+      if (done) break;
+    }
+    if (!received || !complete) throw new Error('Incomplete response');
+    yield JSON.stringify({ done: true, partial }) + '\n';
+  } catch {
+    yield JSON.stringify({ error: 'The reply was interrupted. Please retry.' }) + '\n';
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 class FridayRequest {
+  @IsOptional() @IsBoolean() stream?: boolean;
   @IsIn(['folder', 'collection', 'save', 'note', 'chat']) type!:
     'folder' | 'collection' | 'save' | 'note' | 'chat';
   @ValidateIf((input: FridayRequest) => input.type !== 'chat' || input.id !== undefined)
@@ -74,6 +126,8 @@ export class FridayController {
       select: {
         title: true,
         description: true,
+        resourceType: true,
+        watchStatus: true,
         contentSnapshot: type === 'save',
         tags: { select: { tag: { select: { name: true } } } },
         notes: {
@@ -95,6 +149,7 @@ export class FridayController {
   async ask(
     @CurrentUser() user: AuthRequestUser,
     @Body() input: FridayRequest,
+    @Res({ passthrough: true }) res: ExpressResponse,
   ) {
     if (input.type === 'chat' && !input.question?.trim()) {
       throw new BadRequestException('Enter a question to start chatting.');
@@ -127,7 +182,7 @@ export class FridayController {
       };
     const source = JSON.stringify(records);
     const partial = source.length > 100000;
-    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.6-flash';
+    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
     const prompt = [
       records === null ? 'General chat. No archive data is attached.' : 'Selection (' +
         input.type +
@@ -139,13 +194,16 @@ export class FridayController {
         (input.question?.trim() ||
           'Summarize in under 100 words. Prioritize personal notes, outstanding tasks and themes. If there are no notes, say so briefly and summarize the available save details.'),
     ].join('\n\n');
+    const disconnected = new AbortController();
+    res.once('close', () => disconnected.abort());
+    res.setHeader('Cache-Control', 'no-store, no-transform');
     const response = await fetch(
       'https://generativelanguage.googleapis.com/v1beta/models/' +
         encodeURIComponent(model) +
-        ':generateContent',
+        (input.stream ? ':streamGenerateContent?alt=sse' : ':generateContent'),
       {
         method: 'POST',
-        signal: AbortSignal.timeout(45000),
+        signal: AbortSignal.any([disconnected.signal, AbortSignal.timeout(45000)]),
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
           systemInstruction: {
@@ -156,7 +214,12 @@ export class FridayController {
             ],
           },
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { maxOutputTokens: 4096 },
+          generationConfig: {
+            maxOutputTokens: 4096,
+            ...(['gemini-3.5-flash-lite','gemini-3.6-flash'].includes(model) && {
+              thinkingConfig: { thinkingLevel: model === 'gemini-3.6-flash' && input.question?.trim() ? 'low' : 'minimal' },
+            }),
+          },
         }),
       },
     ).catch(() => null);
@@ -167,16 +230,13 @@ export class FridayController {
         'Gemini is unavailable. Check the API key, model and network, then retry.',
       );
     }
-    const data = (await response.json()) as {
-      candidates?: {
-        content?: { parts?: { text?: string; thought?: boolean }[] };
-      }[];
-    };
-    const answer = data.candidates?.[0]?.content?.parts
-      ?.filter((part) => !part.thought)
-      .map((part) => part.text)
-      .join('')
-      .trim();
+    if (input.stream && response.body) {
+      res.setHeader('X-Accel-Buffering', 'no');
+      return new StreamableFile(Readable.from(replyStream(response.body, partial)), {
+        type: 'application/x-ndjson; charset=utf-8',
+      });
+    }
+    const answer = visibleText((await response.json()) as GeminiChunk).trim();
     if (!answer)
       throw new ServiceUnavailableException(
         'Gemini returned no text. Please try another question.',

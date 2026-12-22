@@ -1,6 +1,11 @@
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { categories, type Category } from '../../scraper/catalog.js';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class PageMetadataDto {
+  @IsOptional()
+  @IsIn(Object.keys(categories))
+  kind?: Category;
+
   @IsOptional()
   @IsString()
   @MaxLength(300)

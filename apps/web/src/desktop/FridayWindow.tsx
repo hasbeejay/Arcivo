@@ -76,7 +76,7 @@ export function FridayWindow({ resources, notes, folders, collections, flush }: 
       <section className="friday-thread">
         <div className="friday-bar">
           <button className="source-toggle" onClick={() => setPicker(true)}>Sources</button>
-          <strong className="truncate">{source?.title ?? 'General chat'}</strong>
+          <strong className="truncate" key={key}>{source?.title ?? 'General chat'}</strong>
           <button className="shrink-0" onClick={() => {
             histories.current.delete('chat');
             select();
@@ -88,7 +88,7 @@ export function FridayWindow({ resources, notes, folders, collections, flush }: 
           flush={flush} expand={() => {}} previous={histories.current.get(key)}
           remember={lines => histories.current.set(key,lines)}
           welcome={<div className="friday-welcome">
-            <AppIcon name="friday" size={64}/>
+            <div className="friday-orbit" aria-hidden="true"><i/><i/><AppIcon name="friday" size={66}/></div>
             <h2>Hi, I’m FRIDAY.</h2>
             <p>Ask me anything, or choose a source to explore your archive.</p>
             <div className="flex flex-wrap justify-center gap-2">

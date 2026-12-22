@@ -1,5 +1,6 @@
 // Pure matcher shared by the API and Finder's optimistic updates.
 export type Rules = {
+  watchStatus?: string;
   folderId?: string;
   tagId?: string;
   kind?: string;
@@ -11,6 +12,7 @@ export type Rules = {
 export function matchesRules(
   rule: Rules,
   item: {
+    watchStatus?: string | null;
     folderId: string | null;
     kind: string;
     url: string;
@@ -19,6 +21,7 @@ export function matchesRules(
     tagIds: string[];
   },
 ) {
+  if (rule.watchStatus && item.watchStatus !== rule.watchStatus) return false;
   if (rule.folderId && item.folderId !== rule.folderId) return false;
   if (rule.kind && item.kind !== rule.kind) return false;
   if (rule.liked && !item.isFavorite) return false;

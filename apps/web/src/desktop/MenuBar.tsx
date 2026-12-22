@@ -1,6 +1,9 @@
+import { SetOverview } from './WindowOverview';
 import { appNames } from './types';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  Bell,
+  LayoutGrid,
   Clock,
   Folder as FolderIcon,
   Layers,
@@ -25,6 +28,9 @@ interface MenuBarProps {
   activeApp: DesktopApp | null;
   activeTitle: string;
   compact: boolean;
+  badge: number;
+  center: boolean;
+  toggleCenter: () => void;
   isDark: boolean;
   folders: WorkspaceFolder[];
   user: { fullName: string; email: string; avatarUrl?: string | null } | null;
@@ -52,6 +58,7 @@ function initialsOf(name: string): string {
 }
 
 export function MenuBar({
+  badge, center, toggleCenter,
   activeApp,
   activeTitle,
   compact,
@@ -71,6 +78,7 @@ export function MenuBar({
   onSpotlight,
   onAbout,
 }: MenuBarProps) {
+  const setOverview = useContext(SetOverview);
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
   const [now, setNow] = useState(() => new Date());
   const navRef = useRef<HTMLDivElement | null>(null);
@@ -221,6 +229,11 @@ export function MenuBar({
       )}
 
       <div className="ml-auto flex items-center gap-0.5">
+        <button type="button" onClick={() => { setOpenMenu(null); setOverview(true); }}
+          aria-label="Show all windows" title="Show all windows · F3 or Option/Alt + scroll up"
+          className="flex h-[22px] w-[24px] items-center justify-center rounded-md text-app-muted hover:bg-app-hover/10 hover:text-app-text">
+          <LayoutGrid size={14}/>
+        </button>
         <button
           type="button"
           onClick={onRefresh}
@@ -244,16 +257,19 @@ export function MenuBar({
 
         <span className="mx-1 h-3 w-px bg-app-border/15" />
 
-        <div className="hidden items-center gap-1.5 text-[10px] font-semibold text-app-muted sm:flex">
+        <button type="button" aria-expanded={center} aria-label={`Notification Center, ${badge} unread`} onClick={() => {setOpenMenu(null);toggleCenter()}} className="flex items-center gap-1.5 rounded-md px-1 py-1 hover:bg-app-hover/10 aria-expanded:bg-app-hover/10">
+          <span className="relative"><Bell size={13}/>{badge>0&&<span className="absolute -right-1 -top-1 size-2 rounded-full bg-rose-500"/>}</span>
+        <span className="hidden items-center gap-1.5 text-[10px] font-semibold text-app-muted sm:flex">
           <span>{now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
           <span className="tabular-nums">
             {now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
           </span>
-        </div>
+        </span>
         <span className="text-[10px] font-semibold tabular-nums text-app-muted sm:hidden">
           {now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
         </span>
 
+        </button>
         <div ref={accountRef} className="relative ml-1">
         <button
           type="button"

@@ -1,6 +1,6 @@
 import type { ResourceKind } from '../data/workspace';
 
-export type SmartView = 'all' | 'liked' | 'recent' | 'notes';
+export type SmartView = 'all' | 'liked' | 'recent' | 'notes' | 'watchlist';
 
 export type FinderLocation =
   | { type: 'smart'; id: SmartView }
@@ -36,7 +36,7 @@ export const MENUBAR_HEIGHT = 30;
 export const DOCK_HEIGHT = 86;
 export const WINDOW_MARGIN = 12;
 
-const kindTitles: Record<ResourceKind, string> = {
+export const kindTitles: Record<ResourceKind, string> = {
   article: 'Articles',
   video: 'Videos',
   book: 'Books',
@@ -44,10 +44,25 @@ const kindTitles: Record<ResourceKind, string> = {
   code: 'Code',
   thread: 'Threads',
   music: 'Music',
+  movie: 'Movies',
+  series: 'TV series',
+  episode: 'TV episodes',
+  streaming: 'Streaming',
+  podcast: 'Podcasts',
+  game: 'Games',
+  course: 'Courses',
+  product: 'Products',
+  recipe: 'Recipes',
+  place: 'Places',
+  event: 'Events',
+  document: 'Documents',
+  image: 'Images',
+  app: 'Apps',
 };
 
 const smartTitles: Record<SmartView, string> = {
   all: 'All Saves',
+  watchlist: 'Watchlist',
   liked: 'Liked',
   recent: 'Recent',
   notes: 'Notes',

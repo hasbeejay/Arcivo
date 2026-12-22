@@ -224,3 +224,47 @@
     radial-gradient(circle at 23px 18px, #9583ff 7px, transparent 7.5px),
     linear-gradient(#9583ff, #9583ff) 8px 17px / 16px 8px no-repeat;
 }
+
+/* Shared conversation styling for the window and folder bubble. */
+.friday-log { scrollbar-width:thin; overscroll-behavior:contain; padding-right:4px }
+.friday-answer, .friday-draft { margin:4px 0 18px; line-height:1.65; overflow-wrap:anywhere }
+.friday-log .friday-answer p { white-space:normal; margin:7px 0 }
+.friday-log .friday-answer :is(h1,h2,h3,h4) { font-weight:700; font-size:1.06em; margin-top:12px }
+.friday-answer ul { list-style:disc }
+.friday-answer ol { list-style:decimal }
+.friday-answer :is(ul,ol) { padding-left:1.5em; margin-block:6px }
+.friday-answer li { margin-bottom:4px }
+.friday-answer li::marker { color:#9986e9 }
+.friday-answer code { font-size:.93em; background:rgb(var(--app-border)/.07); border-radius:5px; padding:2px 4px }
+.friday-answer pre { overflow:auto; padding:12px; border-radius:12px; background:rgb(var(--app-border)/.06) }
+.friday-answer pre code { padding:0; background:none }
+.friday-answer blockquote { border-left:3px solid #9281e8; padding-left:10px }
+.friday-draft[data-streaming=true] > :last-child::after { content:""; display:inline-block; background:#8772ec; width:3px; height:1em; vertical-align:middle; border-radius:4px; margin-left:3px }
+.reply-label { display:flex; align-items:center; gap:6px; font-size:10.5px; font-weight:750; letter-spacing:.11em; color:#7053ce; min-height:26px }
+.dark .reply-label { color:#b6acff }
+.friday-log .reply-label button { display:flex; align-items:center; gap:5px; padding:4px 7px; margin-left:auto; font-size:11px; letter-spacing:0; color:rgb(var(--app-muted)); border-radius:8px; font-weight:500 }
+.friday-log .reply-label button:hover { background:#8370de16 }
+.friday-log [data-from=You] { padding:10px 15px; background:linear-gradient(125deg,#7059d5,#5244b6); box-shadow:0 6px 18px -10px #6145ceaa }
+.friday-wait,.friday-resume { display:flex; align-items:center; gap:10px; font-size:12px; color:rgb(var(--app-muted)); padding:12px 0 }
+.friday-wait span { display:flex; gap:4px; align-items:center; height:18px }
+.friday-wait i { border-radius:6px; width:5px; height:10px; background:#9982f5 }
+.friday-wait i:nth-child(2) { height:16px; background:#7163db }
+.friday-wait i:last-child { background:#49c6dc }
+.friday-cloud .friday-question, .friday-thread .friday-question {
+  padding:6px 6px 6px 14px; gap:6px; border-radius:18px; border:1px solid rgb(var(--app-border)/.13);
+  background:rgb(var(--app-card)/.88); box-shadow:0 5px 20px -10px #523cc545;
+}
+.friday-cloud .friday-question input:not([type=checkbox]) { background:none; border:none; outline:none; padding:4px 0 }
+.friday-question:focus-within { border-color:#9077eb; box-shadow:0 0 0 3px #9077eb20 }
+.friday-question button:not(:disabled) { display:grid; place-items:center; min-width:37px; min-height:37px; border-radius:13px; background:linear-gradient(130deg,#8064f5,#5240ba); color:white }
+.friday-question button[aria-label="Stop generating"] { background:#403575 }
+@media (prefers-reduced-motion:no-preference) {
+  :is(.friday-app,.friday-cloud) button, .friday-question, .source-search { transition:background-color .15s,box-shadow .18s,transform .18s,border-color .18s }
+  :is(.friday-app,.friday-cloud) button:active:not(:disabled) { transform:scale(.96) }
+  .friday-wait i { animation:friday-wave .76s ease-in-out infinite alternate }
+  .friday-wait i:nth-child(2) { animation-delay:-.4s }
+  .friday-wait i:last-child { animation-delay:-.2s }
+  .friday-log [data-from=You], .friday-wait { animation:friday-rise .2s ease-out }
+  @keyframes friday-rise { from { opacity:0; transform:translateY(6px) } }
+  @keyframes friday-wave { from { transform:scaleY(.45) } to { transform:scaleY(1.2) } }
+}

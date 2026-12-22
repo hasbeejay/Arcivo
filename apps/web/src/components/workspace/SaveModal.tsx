@@ -16,12 +16,16 @@ import {
   kindMeta,
   resourceTimeLabel,
   titleFromUrl,
+  categories,
+  type ResourceKind,
   type WorkspaceFolder,
 } from '../../data/workspace';
 import { apiErrorMessage } from '../../lib/api';
 import { previewResource, type ResourcePreview } from '../../lib/resources';
 
 export interface SaveDraft {
+  title?: string;
+  kind?: ResourceKind;
   url: string;
   folderId: string;
   tags: string[];
@@ -29,6 +33,8 @@ export interface SaveDraft {
 }
 
 interface SaveModalProps {
+  initialTitle?: string;
+  seasonUrl?: string;
   onExisting?: (id: string) => void;
   open: boolean;
   folders: WorkspaceFolder[];
@@ -43,8 +49,10 @@ function normalizeUrl(value: string): string {
   return /^https?:\/\//i.test(value) ? value : `https://${value}`;
 }
 
-export function SaveModal({ onExisting, open, folders, defaultFolderId, onClose, onSave }: SaveModalProps) {
+export function SaveModal({ seasonUrl = '', initialTitle = '', onExisting, open, folders, defaultFolderId, onClose, onSave }: SaveModalProps) {
   const [url, setUrl] = useState('');
+  const [customTitle, setCustomTitle] = useState('');
+  const [customKind, setCustomKind] = useState<ResourceKind | ''>('');
   const [chosenFolder, setFolderId] = useState('');
   const folderId = folders.some(folder => folder.id === chosenFolder) ? chosenFolder : folders[0]?.id ?? '';
   const [tags, setTags] = useState('');
@@ -60,7 +68,9 @@ export function SaveModal({ onExisting, open, folders, defaultFolderId, onClose,
 
   useEffect(() => {
     if (!open) return;
-    setUrl('');
+    setUrl(seasonUrl);
+    setCustomTitle(initialTitle);
+    setCustomKind(seasonUrl ? 'series' : '');
     setTags('');
     setNote('');
     setError('');
@@ -72,7 +82,7 @@ export function SaveModal({ onExisting, open, folders, defaultFolderId, onClose,
     setFolderId(defaultFolderId ?? '');
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 220);
     return () => window.clearTimeout(focusTimer);
-  }, [open, defaultFolderId]);
+  }, [open, defaultFolderId, initialTitle, seasonUrl]);
 
   useEffect(() => {
     return () => {
@@ -92,14 +102,15 @@ export function SaveModal({ onExisting, open, folders, defaultFolderId, onClose,
   const trimmedUrl = url.trim();
   const normalized = trimmedUrl ? normalizeUrl(trimmedUrl) : '';
   const host = trimmedUrl ? hostnameFromInput(trimmedUrl) : null;
-  const previewKind = remotePreview?.kind ?? (host ? guessKind(normalized) : null);
+  const detectedKind = remotePreview?.kind ?? (host ? guessKind(normalized) : null);
+  const previewKind = customKind || detectedKind;
   const previewMeta = previewKind ? kindMeta[previewKind] : null;
   const PreviewIcon = previewMeta?.icon ?? Link2;
-  const previewTitle = remotePreview?.title || (host ? titleFromUrl(normalized) : '');
+  const previewTitle = customTitle.trim() || remotePreview?.title || (host ? titleFromUrl(normalized) : '');
   const previewHost = remotePreview?.siteName || host;
   const previewDuration = remotePreview
     ? resourceTimeLabel(
-        remotePreview.kind,
+        customKind || remotePreview.kind,
         remotePreview.readingMinutes,
         remotePreview.durationMinutes,
       )
@@ -163,6 +174,8 @@ export function SaveModal({ onExisting, open, folders, defaultFolderId, onClose,
     try {
       await onSave({
         url: normalized,
+        kind: customKind || undefined,
+        title: customTitle.trim() || undefined,
         folderId: folderId || folders[0]?.id || '',
         tags: tags
           .split(',')
@@ -218,7 +231,7 @@ export function SaveModal({ onExisting, open, folders, defaultFolderId, onClose,
                       Archive something worth keeping
                     </h3>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-app-muted">
-                      Arcivo fetches the title, description, thumbnail, author and source for any link — then keeps it organised.
+                      Save a streaming title, podcast, course or any link. You can adjust the title and category before saving.
                     </p>
                   </div>
                 </div>
@@ -249,6 +262,8 @@ export function SaveModal({ onExisting, open, folders, defaultFolderId, onClose,
                       value={url}
                       onChange={(event) => {
                         setUrl(event.target.value);
+                        setCustomTitle(initialTitle);
+                        setCustomKind('');
                         if (error) setError('');
                       }}
                       placeholder="https://example.com/article/building-better-apis"
@@ -375,6 +390,24 @@ export function SaveModal({ onExisting, open, folders, defaultFolderId, onClose,
                   )}
                 </AnimatePresence>
 
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-xs font-semibold text-app-muted">Category
+                    <select aria-label="Category" value={customKind}
+                      onChange={e => setCustomKind(e.target.value as ResourceKind | '')}
+                      className="mt-1 block w-full rounded-xl border border-app-border/10 bg-app-card p-2.5 text-app-text">
+                      <option value="">Auto{detectedKind ? ' · ' + categories[detectedKind] : ''}</option>
+                      {Object.entries(categories).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-xs font-semibold text-app-muted">Title (optional)
+                    <input value={customTitle} onChange={e => setCustomTitle(e.target.value)} maxLength={300}
+                      placeholder={remotePreview?.title || 'Use page title'}
+                      className="mt-1 block w-full rounded-xl border border-app-border/10 bg-app-card p-2.5 text-app-text"/>
+                  </label>
+                </div>
+                {previewKind && ['movie','series','episode','streaming'].includes(previewKind) && (
+                  <p className="text-xs text-app-muted">Added to Watchlist when saved. Choose Movie or TV series if the page hides its type.</p>
+                )}
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label

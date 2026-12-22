@@ -1,3 +1,4 @@
+import { catalogCategory, netflixId, streamingProvider } from './catalog.js';
 import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import {
@@ -123,13 +124,20 @@ export class ScraperService {
 
   private async scrapeUncached(url: string): Promise<ScrapedMetadata> {
     const host = hostOf(url);
+    const parsed = new URL(url);
+    const netflix = netflixId(parsed);
+    if (netflix) {
+      const page = await this.handleUniversal('https://www.netflix.com/title/' + netflix);
+      return { ...page, url, siteName: 'Netflix' };
+    }
+    if (streamingProvider(parsed)) return this.handleUniversal(url);
     if (host.includes('youtube.com') || host.includes('youtu.be')) return this.handleYouTube(url);
     if (host.includes('spotify.com')) return this.handleSpotify(url);
     if (host.includes('soundcloud.com')) return this.handleSoundCloud(url);
     if (host.includes('vimeo.com')) return this.handleVimeo(url);
     if (host.includes('tiktok.com')) return this.handleTikTok(url);
     if (host.includes('instagram.com')) return this.handleInstagram(url);
-    if (host === 'x.com' || host.includes('twitter.com')) return this.handleTwitter(url);
+    if (host === 'x.com' || host.endsWith('.x.com') || host.includes('twitter.com')) return this.handleTwitter(url);
     if (host === 'github.com' || host === 'www.github.com') return this.handleGitHub(url);
 
     const isbn = extractIsbn(url);
@@ -146,6 +154,9 @@ export class ScraperService {
 
     if (/\.(?:jpe?g|webp|avif|gif|png)$/i.test(new URL(url).pathname)) {
       return buildFallbackMetadata(url, { thumbnailUrl: url, source: 'page' });
+    }
+    if (/\.(?:pdf|docx?|xlsx?|pptx?|odt|csv|txt|mp4|webm|m4v|mov|mp3|flac|wav|m4a|epub|mobi)$/i.test(parsed.pathname)) {
+      return buildFallbackMetadata(url);
     }
     return this.handleUniversal(url);
   }
@@ -195,7 +206,14 @@ export class ScraperService {
       if (/^image\/(jpeg|webp|avif|gif|png)\b/i.test(String(response.headers?.['content-type'] ?? ''))) {
         return { ...fallback, thumbnailUrl: finalUrl, source: 'page' };
       }
+      const original = new URL(url);
+      const provider = streamingProvider(original);
+      if (provider && /\/(?:login|signin|sign-in|signup|auth)(?:\/|$)/i.test(new URL(finalUrl).pathname)) return null;
       const parsed = parseHtmlMetadata(response.data, finalUrl);
+      const catalog = catalogCategory(original);
+      if (catalog && (!parsed.resourceType || ['article', 'video','music'].includes(parsed.resourceType))) {
+        parsed.resourceType = catalog;
+      }
       const inferred = inferResourceTypeFromUrl(finalUrl);
       const resourceType: ScrapedResourceType = lockType
         ? fallback.resourceType
@@ -211,7 +229,7 @@ export class ScraperService {
         description: cleanText(parsed.description ?? fallback.description, 1200),
         thumbnailUrl: parsed.thumbnailUrl ?? fallback.thumbnailUrl,
         faviconUrl: parsed.faviconUrl ?? fallback.faviconUrl ?? faviconForUrl(url),
-        siteName: parsed.siteName ?? fallback.siteName,
+        siteName: provider ?? parsed.siteName ?? fallback.siteName,
         author: parsed.author ?? fallback.author,
         resourceType,
         source,
@@ -309,7 +327,7 @@ export class ScraperService {
       description: 'Listen on Spotify',
       faviconUrl: 'https://open.spotify.com/favicon.ico',
       siteName: 'Spotify',
-      resourceType: 'music',
+      resourceType: entityType === 'episode' || entityType === 'show' ? 'podcast' : 'music',
     });
 
     const [oembed, embedHtml] = await Promise.all([
@@ -344,7 +362,7 @@ export class ScraperService {
       faviconUrl: fallback.faviconUrl,
       siteName: 'Spotify',
       author,
-      resourceType: 'music',
+      resourceType: entityType === 'episode' || entityType === 'show' ? 'podcast' : 'music',
       source: 'spotify',
       durationMinutes: embed.durationMinutes,
     };

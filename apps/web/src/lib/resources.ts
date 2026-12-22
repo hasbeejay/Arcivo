@@ -1,6 +1,7 @@
 import { api } from './api';
 import type {
   ResourceKind,
+  WatchStatus,
   SortMode,
   WorkspaceCollection,
   WorkspaceFolder,
@@ -8,15 +9,7 @@ import type {
   WorkspaceTag,
 } from '../data/workspace';
 
-export type ApiResourceType =
-  | 'ARTICLE'
-  | 'VIDEO'
-  | 'BOOK'
-  | 'PAPER'
-  | 'CODE'
-  | 'THREAD'
-  | 'MUSIC'
-  | 'GENERAL';
+export type ApiResourceType = Uppercase<ResourceKind> | 'GENERAL';
 
 interface ApiFolder {
   id: string;
@@ -39,6 +32,8 @@ interface ApiResource {
   title: string;
   description: string;
   resourceType: ApiResourceType;
+  trail?: string[];
+  watchStatus?: WatchStatus | null;
   folderId: string | null;
   folder: { id: string; name: string; color: string; description: string } | null;
   tags: string[];
@@ -77,26 +72,9 @@ interface ApiCollection {
   updatedAt: string;
 }
 
-const kindByType: Record<ApiResourceType, ResourceKind> = {
-  ARTICLE: 'article',
-  VIDEO: 'video',
-  BOOK: 'book',
-  PAPER: 'paper',
-  CODE: 'code',
-  THREAD: 'thread',
-  MUSIC: 'music',
-  GENERAL: 'article',
-};
-
-const typeByKind: Record<ResourceKind, ApiResourceType> = {
-  article: 'ARTICLE',
-  video: 'VIDEO',
-  book: 'BOOK',
-  paper: 'PAPER',
-  code: 'CODE',
-  thread: 'THREAD',
-  music: 'MUSIC',
-};
+function apiType(kind: ResourceKind) {
+  return kind.toUpperCase() as Uppercase<ResourceKind>;
+}
 
 function toFolder(folder: ApiFolder): WorkspaceFolder {
   return {
@@ -135,7 +113,9 @@ function toResource(resource: ApiResource): WorkspaceResource {
     url: resource.url,
     title: resource.title,
     description: resource.description,
-    kind: kindByType[resource.resourceType] ?? 'article',
+    kind: resource.resourceType === 'GENERAL' ? 'article' : resource.resourceType.toLowerCase() as ResourceKind,
+    trail: resource.trail,
+    watchStatus: resource.watchStatus,
     folderId: resource.folderId ?? '',
     tags: resource.tags,
     isFavorite: resource.isFavorite,
@@ -228,7 +208,7 @@ export interface ResourceQueryInput {
 export async function queryResources(input: ResourceQueryInput): Promise<WorkspaceResource[]> {
   const params: Record<string, string | number> = {};
   if (input.q?.trim()) params.q = input.q.trim();
-  if (input.type) params.type = typeByKind[input.type];
+  if (input.type) params.type = apiType(input.type);
   if (input.folderId) params.folderId = input.folderId;
   if (input.favorite !== undefined) params.favorite = String(input.favorite);
   if (input.tags?.length) params.tags = input.tags.join(',');
@@ -255,7 +235,7 @@ export async function createResource(input: CreateResourceInput): Promise<Worksp
     url: input.url,
     ...(input.title ? { title: input.title } : {}),
     ...(input.description ? { description: input.description } : {}),
-    ...(input.kind ? { resourceType: typeByKind[input.kind] } : {}),
+    ...(input.kind ? { resourceType: apiType(input.kind) } : {}),
     ...(input.folderId ? { folderId: input.folderId } : {}),
     ...(input.tags && input.tags.length > 0 ? { tags: input.tags } : {}),
     ...(input.note ? { note: input.note } : {}),
@@ -265,6 +245,8 @@ export async function createResource(input: CreateResourceInput): Promise<Worksp
 }
 
 export interface UpdateResourceInput {
+  trail?: string[];
+  watchStatus?: WatchStatus | null;
   isFavorite?: boolean;
   folderId?: string | null;
   tags?: string[];
@@ -283,9 +265,11 @@ export async function updateResource(
     ...(input.folderId !== undefined ? { folderId: input.folderId } : {}),
     ...(input.tags !== undefined ? { tags: input.tags } : {}),
     ...(input.note !== undefined ? { note: input.note } : {}),
+    ...(input.trail && { trail: input.trail }),
+    ...(input.watchStatus !== undefined ? { watchStatus: input.watchStatus } : {}),
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(input.description !== undefined ? { description: input.description } : {}),
-    ...(input.kind !== undefined ? { resourceType: typeByKind[input.kind] } : {}),
+    ...(input.kind !== undefined ? { resourceType: apiType(input.kind) } : {}),
   });
 
   return toResource(data);

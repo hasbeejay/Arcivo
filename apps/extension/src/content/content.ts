@@ -70,20 +70,27 @@ function extractJsonLd(): Record<string, string> {
         return;
       }
       const record = value as Record<string, unknown>;
+      if (record.mainEntity) visit(record.mainEntity, depth + 1);
       if (record['@graph']) visit(record['@graph'], depth + 1);
       const type = Array.isArray(record['@type'])
         ? record['@type'].join(' ')
         : typeof record['@type'] === 'string'
           ? record['@type']
           : '';
-      if (/videoobject|musicrecording|book|article|newsarticle|blogposting|socialmediaposting|discussionforumposting/i.test(type)) {
+      const specific = type.split(/\s+/).find(value =>
+        /^(?:https?:\/\/schema\.org\/)?(?:movie|tvseries|tvseason|tvepisode|podcastseries|podcastepisode|podcastseason|videogame|course|product|place|event|recipe|softwareapplication|mobileapplication|restaurant|hotel)$/i.test(value));
+      if (specific && !out.schemaType) {
+        for (const key of Object.keys(out)) delete out[key];
+        out.schemaType = specific;
+      }
+      if (specific || /videoobject|musicrecording|book|article|newsarticle|blogposting|socialmediaposting|discussionforumposting/i.test(type)) {
         const title = firstText(record.headline) || firstText(record.name);
         if (title && !out.title) out.title = title;
         const description = firstText(record.description);
         if (description && !out.description) out.description = description;
         const image = firstImage(record.image ?? record.thumbnailUrl);
         if (image && !out.thumbnailUrl) out.thumbnailUrl = image;
-        const author = firstText(record.author) || firstText(record.creator);
+        const author = firstText(record.author) || firstText(record.creator) || firstText(record.director);
         if (author && !out.author) out.author = author;
         const publisher = firstText(record.publisher);
         if (publisher && !out.siteName) out.siteName = publisher;
@@ -139,6 +146,7 @@ function extractPageMetadata() {
     '';
 
   return {
+    schemaType: jsonLd.schemaType || metaContent('og:type'),
     title: title.slice(0, 300),
     description: description.slice(0, 1200),
     thumbnailUrl: absoluteUrl(image),
