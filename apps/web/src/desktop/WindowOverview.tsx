@@ -173,7 +173,7 @@ export function OverviewStage({
       <OverviewTiles.Provider value={positions}>
         <div
           data-overview={open || undefined}
-          className="relative h-screen w-screen select-none overflow-hidden bg-app-bg text-app-text"
+          className="overview-stage relative h-screen w-screen select-none overflow-hidden bg-app-bg text-app-text"
         >
           {children}
           <div className="overview-shade" aria-hidden="true" />

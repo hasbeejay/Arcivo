@@ -568,7 +568,9 @@
     0 10px 26px -18px rgb(42 54 59 / 0.36),
     0 0 0 1px rgb(255 255 255 / 0.16) inset;
   transition:
-    transform 60ms cubic-bezier(.2,.75,.25,1),
+    transform var(--overview-time, 60ms) var(--overview-curve, ease-out),
+    /* Resume wallpaper sampling only after the window has stopped moving. */
+    backdrop-filter 0s var(--overview-time, 60ms),
     box-shadow 260ms ease,
     border-color 260ms ease,
     background-color 480ms ease,
@@ -598,7 +600,7 @@
   background: rgb(var(--app-panel));
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  transition: transform 60ms cubic-bezier(.2,.75,.25,1);
+  transition: transform var(--overview-time, 60ms) var(--overview-curve, ease-out);
 }
 .desktop-window[data-app="finder"].desktop-window-busy .finder-card {
   transition: none;

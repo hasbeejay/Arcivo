@@ -1,3 +1,9 @@
+/* Spread the travel across the few frames available on a 60 Hz display. */
+.overview-stage {
+  --overview-time: 60ms;
+  --overview-curve: cubic-bezier(.28, .14, .44, 1);
+}
+.overview-stage[data-overview] { --overview-time: 75ms; }
 .overview-shade {
   position: absolute;
   inset: 0;
@@ -14,7 +20,7 @@
   -webkit-backdrop-filter: none;
   background: rgb(var(--app-panel));
   box-shadow: 0 8px 22px #08102344;
-  transition: transform 75ms cubic-bezier(.19,.8,.28,1);
+  transition: transform var(--overview-time) var(--overview-curve);
 }
 [data-overview] .arcivo-dock, [data-overview] > header { opacity: 0; pointer-events:none; }
 .window-overview {
@@ -77,9 +83,15 @@
 .overview-caption small { font-size: 10px; color: #ccd2e0; }
 .overview-target:is(:hover,:focus-visible) .overview-caption { background: #235bb9; }
 @media (prefers-reduced-motion: no-preference) {
-  .overview-shade { transition: opacity 50ms ease-out; }
-  .overview-target { animation: reveal-window 45ms 20ms both; }
-  .overview-title { animation: reveal-window 50ms ease-out; }
+  .overview-shade, .overview-stage > .glass-panel, .overview-stage > .arcivo-dock {
+    transition: opacity var(--overview-time) var(--overview-curve);
+  }
+  /* Hidden windows should appear in their tile without flashing at desktop size. */
+  [data-overview] .desktop-window[aria-hidden="true"] {
+    animation: reveal-window var(--overview-time) ease-in both;
+  }
+  .overview-target { animation: reveal-window 50ms 25ms ease-out both; }
+  .overview-title { animation: reveal-window var(--overview-time) var(--overview-curve); }
   .overview-caption { transition: background-color 80ms ease; }
   @keyframes reveal-window { from { opacity: 0; } to { opacity: 1; } }
 }
