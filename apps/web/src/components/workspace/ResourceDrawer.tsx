@@ -32,6 +32,7 @@ import {
 } from '../../data/workspace';
 
 interface ResourceDrawerProps {
+  confirmDelete?: boolean;
   library: WorkspaceResource[];
   onRelated: (id: string) => void;
   onAttach: (name: string, seasonUrl?: string) => void;
@@ -46,6 +47,7 @@ interface ResourceDrawerProps {
 }
 
 export function ResourceDrawer({
+  confirmDelete = false,
   library, onRelated, onAttach,
   resource,
   folder,
@@ -69,7 +71,7 @@ export function ResourceDrawer({
   const dismiss = () => {
     if (busy) return;
     setError('');
-    if (mode === 'view') onClose();
+    if (mode === 'view' || confirmDelete) onClose();
     else setMode('view');
   };
 
@@ -104,7 +106,7 @@ export function ResourceDrawer({
 
   useLayoutEffect(() => {
     panel.current?.scrollTo(0, 0);
-    setMode('view');
+    setMode(confirmDelete ? 'delete' : 'view');
     setError('');
     setCopied(false);
     setRefreshError('');
@@ -112,7 +114,7 @@ export function ResourceDrawer({
     return () => {
       if (copyTimer.current) window.clearTimeout(copyTimer.current);
     };
-  }, [resource?.id]);
+  }, [resource?.id, confirmDelete]);
 
   const meta = resource ? kindMeta[resource.kind] : null;
 

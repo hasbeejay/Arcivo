@@ -9,9 +9,9 @@ import {
   EyeOff,
   Loader2,
   LockKeyhole,
-  Mail,
+  Check,
   Moon,
-  ShieldCheck,
+  CircleAlert,
   Sun,
   UserRound,
 } from 'lucide-react';
@@ -26,24 +26,7 @@ type AuthMode = 'login' | 'register';
 const inputClass =
   'w-full rounded-xl border border-app-border/10 bg-app-hover/5 py-3 pl-11 pr-11 text-sm text-app-text placeholder:text-app-subtle outline-none transition-all focus:border-app-accent/40 focus:bg-app-panel/60 focus:ring-4 focus:ring-app-accent/15';
 
-const strengthMeta = [
-  { label: 'Too short', color: 'bg-brand-berry-500', text: 'Use at least 8 characters.' },
-  { label: 'Weak', color: 'bg-brand-berry-500', text: 'Add a number or symbol.' },
-  { label: 'Fair', color: 'bg-brand-caramel-500', text: 'Add an uppercase letter and a symbol.' },
-  { label: 'Good', color: 'bg-brand-mist-500', text: 'Almost there — add a symbol.' },
-  { label: 'Strong', color: 'bg-brand-sage-500', text: 'Your archive is well protected.' },
-];
-
-function passwordScore(password: string): number {
-  if (!password) return 0;
-  const checks = [
-    password.length >= 8,
-    /[a-z]/.test(password) && /[A-Z]/.test(password),
-    /\d/.test(password),
-    /[^A-Za-z0-9]/.test(password),
-  ];
-  return checks.filter(Boolean).length;
-}
+const usernamePattern = /^[a-zA-Z0-9_]{3,30}$/;
 
 export default function AuthPage() {
   const { isDark, toggleTheme } = useTheme();
@@ -59,31 +42,36 @@ export default function AuthPage() {
   const clearError = useAuthStore((state) => state.clearError);
   const reduced = useReducedMotion();
 
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
 
-  const score = passwordScore(password);
-  const strength = strengthMeta[score];
+  const name = identifier.trim();
+  const validName = usernamePattern.test(name);
+  const validPassword = Array.from(password).length >= 8 && new TextEncoder().encode(password).length <= 72;
+  const ready = isRegistering ? validName && validPassword : !!name && !!password;
 
   const switchMode = (nextMode: AuthMode) => {
     if (nextMode === mode || busy) return;
     clearError();
+    setShowPassword(false);
+    setCapsLock(false);
+    setPassword('');
+    if (identifier.includes('@')) setIdentifier('');
     setParams(nextMode === 'register' ? { mode: 'signup' } : {}, { replace: true });
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !ready) return;
 
     if (isRegistering) {
-      await register(fullName.trim(), email.trim(), password);
+      await register(name, password);
       return;
     }
 
-    await login(email.trim(), password);
+    await login(name, password);
   };
 
   const handlePasswordKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -91,13 +79,11 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-x-clip">
+    <div className="relative isolate min-h-screen overflow-x-clip bg-app-bg">
       {/* Background */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
         <div className="bg-grid mask-fade-b absolute inset-x-0 top-0 h-[620px] opacity-40" />
-        <div className="animate-aurora absolute -left-24 top-16 h-[420px] w-[420px] rounded-full bg-brand-sage-400/30 blur-[120px]" />
-        <div className="animate-drift-slow absolute -right-20 bottom-0 h-[380px] w-[380px] rounded-full bg-brand-cream-400/35 blur-[120px]" />
-        <div className="animate-drift absolute left-1/2 top-1/3 h-[300px] w-[520px] -translate-x-1/2 rounded-full bg-brand-coral-400/20 blur-[110px] [animation-delay:-7s]" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_18%_65%,#729c912b,transparent_48%),radial-gradient(ellipse_at_83%_18%,#ff847c24,transparent_47%)]" />
       </div>
 
       <header className="absolute inset-x-0 top-0 z-30">
@@ -134,12 +120,12 @@ export default function AuthPage() {
       </header>
 
       <div className="relative z-10 mx-auto grid min-h-screen w-full max-w-6xl items-center gap-12 px-5 pb-16 pt-24 sm:px-8 lg:grid-cols-[1.02fr_0.98fr] lg:gap-14 lg:pt-20">
-        <AuthShowcase />
+        <AuthShowcase username={isRegistering && validName ? name.toLowerCase() : undefined} />
 
         <motion.div
-          initial={reduced ? false : { opacity: 0, y: 26, scale: 0.985 }}
+          initial={reduced ? false : { opacity: 0, y: 10, scale: 0.985 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.7, ease: EASE_OUT }}
+          transition={{ duration: 0.26, ease: EASE_OUT }}
           className="mx-auto w-full max-w-[430px]">
           <div className="relative">
             <div
@@ -147,22 +133,6 @@ export default function AuthPage() {
               className="absolute -inset-px rounded-[2rem] bg-gradient-to-tr from-brand-berry-500/30 via-brand-cream-400/20 to-brand-sage-400/25"
             />
             <div className="glass-panel noise relative overflow-hidden rounded-[2rem] p-6 shadow-[0_40px_100px_-40px_rgba(42,54,59,0.45)] sm:p-8">
-              <div className="mb-5">
-                <GoogleSignInButton
-                  onCredential={(credential) => void loginWithGoogle(credential)}
-                  isDark={isDark}
-                  disabled={busy}
-                />
-              </div>
-
-              <div className="mb-5 flex items-center gap-3">
-                <span className="h-px flex-1 bg-app-border/10" />
-                <span className="text-[9px] font-semibold uppercase tracking-[0.22em] text-app-subtle">
-                  or with email
-                </span>
-                <span className="h-px flex-1 bg-app-border/10" />
-              </div>
-
               {/* Mode switch */}
               <div className="relative grid grid-cols-2 rounded-2xl border border-app-border/10 bg-app-hover/5 p-1">
                 {[
@@ -181,7 +151,7 @@ export default function AuthPage() {
                       }`}>
                       {active && (
                         <motion.span
-                          layoutId="auth-mode-pill"
+                          layoutId={reduced ? undefined : "auth-mode-pill"}
                           transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                           className="absolute inset-0 rounded-xl border border-app-border/10 bg-app-card shadow-sm"
                         />
@@ -192,14 +162,14 @@ export default function AuthPage() {
                 })}
               </div>
 
-              <div className="mt-5 min-h-[52px]">
+              <div className="my-5 min-h-[60px]">
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={mode}
                     initial={reduced ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={reduced ? { opacity: 0 } : { opacity: 0, y: -8 }}
-                    transition={{ duration: 0.22, ease: EASE_OUT }}>
+                    transition={{ duration: reduced ? 0 : 0.12, ease: EASE_OUT }}>
                     <h1 className="text-2xl font-extrabold tracking-tight text-app-text">
                       {isRegistering ? (
                         <>
@@ -209,10 +179,10 @@ export default function AuthPage() {
                         'Welcome back'
                       )}
                     </h1>
-                    <p className="mt-1 text-[12px] leading-relaxed text-app-muted">
+                    <p className="mt-1 text-sm leading-relaxed text-app-muted">
                       {isRegistering
-                        ? 'A free account keeps your saves, notes and snapshots together.'
-                        : 'Sign in to open your saved internet.'}
+                        ? 'Just a username and password. No email required.'
+                        : 'Pick up where you left off.'}
                     </p>
                   </motion.div>
                 </AnimatePresence>
@@ -230,79 +200,55 @@ export default function AuthPage() {
                     transition={{ duration: 0.25, ease: EASE_OUT }}
                     className="overflow-hidden">
                     <div className="flex items-start gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3 py-2.5 text-[11px] leading-relaxed text-rose-600 dark:text-rose-300">
-                      <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       <span>{error}</span>
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
 
-              <form onSubmit={handleSubmit} noValidate={false}>
-                <motion.div
-                  initial={false}
-                  animate={{
-                    height: isRegistering ? 'auto' : 0,
-                    opacity: isRegistering ? 1 : 0,
-                    marginBottom: isRegistering ? 14 : 0,
-                  }}
-                  transition={{ duration: 0.32, ease: EASE_OUT }}
-                  className="overflow-hidden">
-                  <label htmlFor="fullName" className="mb-1.5 mt-4 block text-[10px] font-semibold uppercase tracking-[0.14em] text-app-muted">
-                    Full name
+              <form onSubmit={handleSubmit} aria-busy={busy}>
+                <div className="mb-4">
+                  <label htmlFor="username" className="mb-2 block text-xs font-semibold text-app-text">
+                    {isRegistering ? 'Username' : 'Username or email'}
                   </label>
                   <div className="relative">
                     <UserRound className="absolute left-3.5 top-3.5 h-4 w-4 text-app-subtle" />
                     <input
-                      id="fullName"
-                      type="text"
-                      required={isRegistering}
-                      disabled={!isRegistering}
-                      minLength={2}
-                      maxLength={100}
-                      tabIndex={isRegistering ? 0 : -1}
-                      autoComplete="name"
-                      value={fullName}
-                      onChange={(event) => setFullName(event.target.value)}
-                      placeholder="Haseeb Jalil"
+                      id="username" name="username" type="text" autoComplete="username"
+                      spellCheck={false} autoCapitalize="none" autoCorrect="off" required
+                      maxLength={isRegistering ? 30 : 254}
+                      readOnly={busy}
+                      aria-describedby={isRegistering ? 'name-help' : undefined}
+                      value={identifier}
+                      onChange={event => {setIdentifier(event.target.value); if (error) clearError();}}
+                      placeholder={isRegistering ? 'Choose a username' : 'Your username or email'}
                       className={inputClass}
                     />
+                    {isRegistering && validName && <Check aria-hidden="true" className="absolute right-4 top-3.5 size-4 text-emerald-600"/>}
                   </div>
-                </motion.div>
-
-                <div className="mb-3.5">
-                  <label htmlFor="email" className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.14em] text-app-muted">
-                    Email
-                  </label>
-                  <div className="relative">
-                    <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-app-subtle" />
-                    <input
-                      id="email"
-                      type="email"
-                      required
-                      autoComplete="email"
-                      value={email}
-                      onChange={(event) => setEmail(event.target.value)}
-                      placeholder="you@example.com"
-                      className={inputClass}
-                    />
-                  </div>
+                  {isRegistering && <p id="name-help" className={`mt-1.5 text-[11px] ${name && !validName ? 'text-app-accent' : 'text-app-muted'}`}>
+                    3–30 letters, numbers or underscores
+                  </p>}
                 </div>
 
-                <div className={isRegistering ? 'mb-1' : 'mb-5'}>
-                  <label htmlFor="password" className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.14em] text-app-muted">
+                <div className="mb-1">
+                  <label htmlFor="password" className="mb-2 block text-xs font-semibold text-app-text">
                     Password
                   </label>
                   <div className="relative">
                     <LockKeyhole className="absolute left-3.5 top-3.5 h-4 w-4 text-app-subtle" />
                     <input
-                      id="password"
+                      id="password" name="password" readOnly={busy}
+                      aria-describedby={isRegistering ? 'password-help' : undefined}
+                      onBlur={() => setCapsLock(false)}
                       type={showPassword ? 'text' : 'password'}
                       required
                       minLength={isRegistering ? 8 : 1}
                       maxLength={72}
                       autoComplete={isRegistering ? 'new-password' : 'current-password'}
                       value={password}
-                      onChange={(event) => setPassword(event.target.value)}
+                      onChange={event => {setPassword(event.target.value); if (error) clearError();}}
                       onKeyDown={handlePasswordKey}
                       onKeyUp={handlePasswordKey}
                       placeholder={isRegistering ? 'At least 8 characters' : 'Your password'}
@@ -317,22 +263,11 @@ export default function AuthPage() {
                     </button>
                   </div>
 
-                  {isRegistering && password.length > 0 && (
-                    <div className="mt-2 px-0.5">
-                      <div className="flex gap-1">
-                        {[0, 1, 2, 3].map((index) => (
-                          <span
-                            key={index}
-                            className={`h-1 flex-1 rounded-full transition-colors duration-300 ${
-                              index < score ? strength.color : 'bg-app-border/15'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                      <p className="mt-1.5 text-[10px] text-app-subtle">
-                        <span className="font-semibold text-app-muted">{strength.label}</span> · {strength.text}
-                      </p>
-                    </div>
+                  {isRegistering && (
+                    <p id="password-help" className="mt-2 flex items-center gap-1.5 text-[11px] text-app-muted">
+                      {validPassword && <Check className="size-3.5 text-emerald-600"/>}
+                      {new TextEncoder().encode(password).length > 72 ? 'Shorten your password to 72 bytes or fewer.' : 'At least 8 characters'}
+                    </p>
                   )}
 
                   <AnimatePresence>
@@ -351,9 +286,9 @@ export default function AuthPage() {
 
                 <motion.button
                   type="submit"
-                  disabled={busy}
+                  disabled={busy || !ready}
                   whileTap={reduced ? undefined : { scale: 0.99 }}
-                  className="group relative mt-5 flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-brand-berry-600 via-brand-berry-500 to-brand-coral-500 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-berry-600/30 transition-all hover:-translate-y-0.5 hover:shadow-brand-berry-600/45 disabled:cursor-not-allowed disabled:opacity-70">
+                  className="group relative mt-5 flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-brand-berry-600 via-brand-berry-500 to-brand-coral-500 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-berry-600/30 transition-all hover:-translate-y-0.5 hover:shadow-brand-berry-600/45 disabled:cursor-not-allowed disabled:opacity-55 disabled:shadow-none disabled:translate-y-0">
                   {busy ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -369,26 +304,13 @@ export default function AuthPage() {
                 </motion.button>
               </form>
 
-              <p className="mt-5 text-center text-[11px] text-app-muted">
-                {isRegistering ? 'Already have an archive?' : 'New to Arcivo?'}{' '}
-                <button
-                  type="button"
-                  onClick={() => switchMode(isRegistering ? 'login' : 'register')}
-                  className="font-semibold text-app-accent transition-colors hover:text-app-accent/80">
-                  {isRegistering ? 'Sign in instead' : 'Create an account'}
-                </button>
-              </p>
-
-              <div className="mt-5 flex items-center justify-center gap-1.5 border-t border-app-border/10 pt-4 text-[9px] text-app-subtle">
-                <ShieldCheck className="h-3 w-3 text-brand-sage-600" />
-                Passwords hashed with bcrypt · sessions secured with JWT
-              </div>
+              <GoogleSignInButton
+                onCredential={credential => void loginWithGoogle(credential)}
+                isDark={isDark}
+                disabled={busy}
+              />
             </div>
           </div>
-
-          <p className="mt-4 text-center text-[10px] text-app-subtle">
-            Arcivo v1.0.0 · Full Stack Web Development Lab · BSCS 5A
-          </p>
         </motion.div>
       </div>
     </div>

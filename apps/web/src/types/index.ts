@@ -2,7 +2,7 @@ export type ResourceType = 'article' | 'video' | 'book' | 'code' | 'general';
 
 export interface User {
   id: string;
-  email: string;
+  email: string | null;
   fullName: string;
   username?: string | null;
   avatarUrl?: string | null;

@@ -51,3 +51,6 @@ apps/api/prisma/*.db-journal
 .cache/
 .eslintcache
 
+
+# Private Supabase database profile
+.env.supabase

@@ -16,8 +16,8 @@ interface AuthState {
   busy: boolean;
   error: string | null;
   bootstrap: () => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
-  register: (fullName: string, email: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string) => Promise<void>;
+  register: (username: string, password: string) => Promise<void>;
   loginWithGoogle: (credential: string) => Promise<void>;
   updateProfile: (input: { fullName?: string; username?: string; avatarUrl?: string | null }) => Promise<void>;
   changePassword: (currentPassword: string | undefined, newPassword: string) => Promise<void>;
@@ -46,10 +46,10 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 
-  login: async (email, password) => {
+  login: async (identifier, password) => {
     set({ busy: true, error: null });
     try {
-      const { data } = await api.post<AuthResponse>('/auth/login', { email, password });
+      const { data } = await api.post<AuthResponse>('/auth/login', { [identifier.includes('@') ? 'email' : 'username']: identifier, password });
       tokenStore.set(data.accessToken, data.refreshToken);
       set({ user: data.user, status: 'authenticated', busy: false, error: null });
     } catch (error) {
@@ -57,10 +57,10 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 
-  register: async (fullName, email, password) => {
+  register: async (username, password) => {
     set({ busy: true, error: null });
     try {
-      const { data } = await api.post<AuthResponse>('/auth/register', { fullName, email, password });
+      const { data } = await api.post<AuthResponse>('/auth/register', { username, password });
       tokenStore.set(data.accessToken, data.refreshToken);
       set({ user: data.user, status: 'authenticated', busy: false, error: null });
     } catch (error) {

@@ -292,11 +292,11 @@ export default function Popup() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, urlInput, pageHints, tabInfo.url]);
 
-  const handleLogin = async (email: string, password: string) => {
+  const handleLogin = async (identifier: string, password: string) => {
     setAuthBusy(true);
     setAuthError(null);
     try {
-      const nextSession = await signIn(email, password);
+      const nextSession = await signIn(identifier, password);
       setSession(nextSession);
       setStatus('signed-in');
     } catch (error) {
@@ -400,9 +400,10 @@ export default function Popup() {
   if (status === 'signed-out' || !session) {
     return (
       <LoginView
+        workspaceUrl={WORKSPACE_URL}
         busy={authBusy}
         error={authError}
-        onSubmit={(email, password) => void handleLogin(email, password)}
+        onSubmit={(identifier, password) => void handleLogin(identifier, password)}
       />
     );
   }
@@ -432,7 +433,7 @@ export default function Popup() {
           </div>
           <div>
             <h1 className="text-sm font-bold tracking-tight text-white">ARCIVO</h1>
-            <p className="max-w-[190px] truncate text-[10px] text-brand-ink-300">{session.user.email}</p>
+            <p className="max-w-[190px] truncate text-[10px] text-brand-ink-300">{session.user.email ?? '@' + session.user.username}</p>
           </div>
         </div>
         <div className="flex items-center gap-1">

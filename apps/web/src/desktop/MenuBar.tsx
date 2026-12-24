@@ -33,7 +33,7 @@ interface MenuBarProps {
   toggleCenter: () => void;
   isDark: boolean;
   folders: WorkspaceFolder[];
-  user: { fullName: string; email: string; avatarUrl?: string | null } | null;
+  user: { fullName: string; email: string | null; username?: string | null; avatarUrl?: string | null } | null;
   resourceCount: number;
   onOpenFinder: (location?: FinderLocation) => void;
   onOpenNotes: () => void;
@@ -210,7 +210,7 @@ export function MenuBar({
           <div className="absolute left-2 top-[31px] min-w-[212px] rounded-xl border border-app-border/12 bg-app-panel/95 p-1 shadow-2xl backdrop-blur-2xl">
             <div className="px-2.5 pb-1.5 pt-1">
               <p className="text-[11px] font-bold text-app-text">{user?.fullName ?? 'Arcivo'}</p>
-              <p className="truncate text-[9.5px] text-app-subtle">{user?.email ?? 'Arcivo desktop'}</p>
+              <p className="truncate text-[9.5px] text-app-subtle">{user?.email ?? (user?.username && '@' + user.username) ?? 'Arcivo desktop'}</p>
             </div>
             <MenuDivider />
             <MenuItem icon={Layers} label="About Arcivo" onClick={() => run(onAbout)} />
@@ -287,7 +287,7 @@ export function MenuBar({
           <div className="absolute right-0 top-[27px] z-[70] w-[220px] rounded-xl border border-app-border/12 bg-app-panel/95 p-1 shadow-2xl backdrop-blur-2xl">
             <div className="px-2.5 py-1.5">
               <p className="truncate text-[11px] font-bold text-app-text">{user?.fullName ?? 'Arcivo'}</p>
-              <p className="truncate text-[9.5px] text-app-subtle">{user?.email ?? 'Account'}</p>
+              <p className="truncate text-[9.5px] text-app-subtle">{user?.email ?? (user?.username && '@' + user.username) ?? 'Account'}</p>
             </div>
             <MenuDivider />
             <MenuItem icon={Settings} label="Profile & Settings…" onClick={() => run(onOpenAccount)} />

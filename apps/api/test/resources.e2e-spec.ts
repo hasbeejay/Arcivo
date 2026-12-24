@@ -9,8 +9,8 @@ describe('Resources and folders (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaClient;
 
-  const email = `e2e-res-spec-${Date.now()}@example.com`;
-  const otherEmail = `e2e-res-spec-other-${Date.now()}@example.com`;
+  const username = `e2e_res_${Date.now()}`;
+  const otherUsername = username + '_b';
   const password = 'SuperSecret123';
 
   let token = '';
@@ -40,20 +40,20 @@ describe('Resources and folders (e2e)', () => {
 
     const first = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send({ email, password, fullName: 'Resource Spec' })
+      .send({ username, password })
       .expect(201);
     token = first.body.accessToken;
 
     const second = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send({ email: otherEmail, password, fullName: 'Other Spec' })
+      .send({ username: otherUsername, password })
       .expect(201);
     otherToken = second.body.accessToken;
   });
 
   afterAll(async () => {
     await prisma.user.deleteMany({
-      where: { email: { startsWith: 'e2e-res-spec-' } },
+      where: { username: { in: [username, otherUsername] } },
     });
     await prisma.$disconnect();
     await app.close();

@@ -6,28 +6,29 @@ import {
   EyeOff,
   Loader2,
   LockKeyhole,
-  Mail,
+  UserRound,
   ShieldCheck,
 } from 'lucide-react';
 
 interface LoginViewProps {
+  workspaceUrl: string;
   busy: boolean;
   error: string | null;
-  onSubmit: (email: string, password: string) => void;
+  onSubmit: (identifier: string, password: string) => void;
 }
 
 const inputClass =
   'w-full rounded-xl border border-white/10 bg-white/5 py-2 pl-9 pr-9 text-xs text-brand-ink-50 placeholder:text-brand-ink-400 outline-none transition focus:border-brand-berry-500/60 focus:ring-1 focus:ring-brand-berry-500';
 
-export function LoginView({ busy, error, onSubmit }: LoginViewProps) {
-  const [email, setEmail] = useState('');
+export function LoginView({ workspaceUrl, busy, error, onSubmit }: LoginViewProps) {
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
-    onSubmit(email, password);
+    onSubmit(identifier, password);
   };
 
   return (
@@ -53,19 +54,19 @@ export function LoginView({ busy, error, onSubmit }: LoginViewProps) {
 
       <form className="space-y-3" onSubmit={handleSubmit}>
         <div>
-          <label htmlFor="extension-email" className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-brand-ink-300">
-            Email
+          <label htmlFor="extension-identifier" className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-brand-ink-300">
+            Username or email
           </label>
           <div className="relative">
-            <Mail className="absolute left-3 top-2.5 h-3.5 w-3.5 text-brand-ink-400" />
+            <UserRound className="absolute left-3 top-2.5 h-3.5 w-3.5 text-brand-ink-400" />
             <input
-              id="extension-email"
-              type="email"
+              id="extension-identifier"
+              type="text" autoCapitalize="none" spellCheck={false}
               required
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
+              autoComplete="username"
+              value={identifier}
+              onChange={(event) => setIdentifier(event.target.value)}
+              placeholder="Your username or email"
               className={inputClass}
             />
           </div>
@@ -118,7 +119,7 @@ export function LoginView({ busy, error, onSubmit }: LoginViewProps) {
       <p className="mt-4 text-center text-[10px] leading-relaxed text-brand-ink-400">
         No account yet?{' '}
         <a
-          href="http://localhost:5173"
+          href={new URL('/auth?mode=signup', workspaceUrl).href}
           target="_blank"
           rel="noreferrer"
           className="font-medium text-brand-coral-400 hover:text-brand-coral-300">

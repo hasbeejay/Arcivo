@@ -10,8 +10,8 @@ describe('Notes, profile and folder management (e2e)', () => {
   let prisma: PrismaClient;
 
   const stamp = Date.now();
-  const email = `e2e-notes-spec-${stamp}@example.com`;
-  const otherEmail = `e2e-notes-spec-other-${stamp}@example.com`;
+  const username = `e2e_notes_${stamp}`;
+  const otherUsername = username + '_b';
   const password = 'SuperSecret123';
 
   let token = '';
@@ -39,20 +39,20 @@ describe('Notes, profile and folder management (e2e)', () => {
 
     const first = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send({ email, password, fullName: 'Notes Spec' })
+      .send({ username, password })
       .expect(201);
     token = first.body.accessToken;
 
     const second = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send({ email: otherEmail, password, fullName: 'Other Spec' })
+      .send({ username: otherUsername, password })
       .expect(201);
     otherToken = second.body.accessToken;
   });
 
   afterAll(async () => {
     await prisma.user.deleteMany({
-      where: { email: { startsWith: 'e2e-notes-spec-' } },
+      where: { username: { in: [username, otherUsername, `specuser${stamp}`] } },
     });
     await prisma.$disconnect();
     await app.close();
@@ -187,12 +187,12 @@ describe('Notes, profile and folder management (e2e)', () => {
 
     await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email, password })
+      .send({ username: `specuser${stamp}`, password })
       .expect(401);
 
     const login = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ email, password: 'AnotherSecret123' })
+      .send({ username: `specuser${stamp}`, password: 'AnotherSecret123' })
       .expect(200);
     token = login.body.accessToken;
   });

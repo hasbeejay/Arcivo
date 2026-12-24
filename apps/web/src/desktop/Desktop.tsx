@@ -4,7 +4,7 @@ import { ItemMenus } from './ItemMenu';
 import { Friday, Tools, type Tool } from './Friday';
 import { KnowledgeGraph, RuleEditor, matchingIds } from './Discovery';
 import { useNotebook } from './useNotebook';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -92,7 +92,11 @@ export default function Desktop() {
   const [compact, setCompact] = useState(isCompactViewport);
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveFolderId, setSaveFolderId] = useState<string | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string; confirmDelete: boolean } | null>(null);
+  const activeId = selection?.id ?? null;
+  const setActiveId = useCallback((id: string | null) => {
+    setSelection(id ? { id, confirmDelete: false } : null);
+  }, []);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
   const [center,setCenter] = useState(false);
   const [badge,setBadge] = useState(0);
@@ -773,6 +777,7 @@ export default function Desktop() {
   return (
     <Tools.Provider value={setTool}>
     <ItemMenus resources={resources} notes={notebook.notes} openSave={setActiveId}
+      requestDelete={id => setSelection({ id, confirmDelete: true })}
       openNote={openFinderNote} favorite={handleToggleFavorite}>
     <OverviewStage windows={windows} active={focusedWindowId} restore={restore}
       blocked={!!(activeId || saveOpen || spotlightOpen || dialog || tool || center ||
@@ -1100,6 +1105,7 @@ export default function Desktop() {
       </AnimatePresence>
 
       <ResourceDrawer
+        confirmDelete={selection?.confirmDelete}
         library={resources}
         onRelated={setActiveId}
         onAttach={(title, url) => {

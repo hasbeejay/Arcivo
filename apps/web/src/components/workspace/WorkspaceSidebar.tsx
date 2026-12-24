@@ -250,7 +250,7 @@ export function WorkspaceSidebar({
           )}
           <div className="min-w-0 flex-1">
             <p className="truncate text-[12px] font-semibold text-app-text">{user?.fullName ?? 'Arcivo user'}</p>
-            <p className="truncate text-[10px] text-app-subtle">{user?.email ?? 'Signed in'}</p>
+            <p className="truncate text-[10px] text-app-subtle">{user?.email ?? (user?.username && '@' + user.username) ?? 'Signed in'}</p>
           </div>
           <button
             onClick={onLogout}

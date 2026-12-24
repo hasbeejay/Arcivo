@@ -23,7 +23,7 @@ const BCRYPT_ROUNDS = 10;
 
 export interface PublicUser {
   id: string;
-  email: string;
+  email: string | null;
   fullName: string;
   username: string | null;
   avatarUrl: string | null;
@@ -53,22 +53,17 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto): Promise<AuthResponse> {
-    const email = dto.email.trim().toLowerCase();
-
-    const existing = await this.prisma.user.findUnique({
-      where: { email },
-      select: { id: true },
-    });
-    if (existing) {
-      throw new ConflictException('An account with this email already exists.');
+    const username = dto.username.toLowerCase();
+    if (Buffer.byteLength(dto.password, 'utf8') > 72) {
+      throw new BadRequestException('Use a password of at most 72 UTF-8 bytes.');
     }
 
     try {
       const user = await this.prisma.user.create({
         data: {
-          email,
+          username,
           passwordHash: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
-          fullName: dto.fullName.trim(),
+          fullName: dto.username,
           folders: { create: DEFAULT_FOLDERS.map((folder) => ({ ...folder })) },
         },
       });
@@ -77,23 +72,24 @@ export class AuthService {
       return { user: this.toPublicUser(user), ...tokens };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException('An account with this email already exists.');
+        throw new ConflictException('That username is taken. Try another one.');
       }
       throw error;
     }
   }
 
   async login(dto: LoginDto): Promise<AuthResponse> {
-    const email = dto.email.trim().toLowerCase();
-
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (dto.username && dto.email) throw new BadRequestException('Use one sign-in identifier.');
+    const user = await this.prisma.user.findUnique({
+      where: dto.username ? { username: dto.username.toLowerCase() } : { email: dto.email!.trim().toLowerCase() },
+    });
     if (!user?.passwordHash) {
-      throw new UnauthorizedException('Invalid email or password.');
+      throw new UnauthorizedException('Incorrect username or password.');
     }
 
     const passwordMatches = await bcrypt.compare(dto.password, user.passwordHash);
     if (!passwordMatches) {
-      throw new UnauthorizedException('Invalid email or password.');
+      throw new UnauthorizedException('Incorrect username or password.');
     }
 
     const tokens = await this.issueTokens(user);
@@ -122,7 +118,7 @@ export class AuthService {
     if (!payload?.sub || !payload.email) {
       throw new UnauthorizedException('Google sign-in did not return an email address.');
     }
-    if (payload.email_verified === false) {
+    if (payload.email_verified !== true) {
       throw new UnauthorizedException('Your Google email address is not verified.');
     }
 
@@ -136,7 +132,9 @@ export class AuthService {
         throw new ConflictException('This email is already linked to a different Google account.');
       }
       if (!user.googleId) {
-        // Link the Google identity to an existing email/password account.
+        if (!email.endsWith('@gmail.com') && !payload.hd) {
+          throw new ConflictException('Please sign in with your existing password.');
+        }
         user = await this.prisma.user.update({
           where: { id: user.id },
           data: {

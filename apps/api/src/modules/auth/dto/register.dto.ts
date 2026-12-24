@@ -1,17 +1,12 @@
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class RegisterDto {
-  @IsEmail()
-  @MaxLength(254)
-  email!: string;
+  @IsString()
+  @Matches(/^[a-zA-Z0-9_]{3,30}$/, { message: 'Use 3–30 letters, numbers or underscores for your username.' })
+  username!: string;
 
   @IsString()
   @MinLength(8)
   @MaxLength(72)
   password!: string;
-
-  @IsString()
-  @MinLength(2)
-  @MaxLength(100)
-  fullName!: string;
 }

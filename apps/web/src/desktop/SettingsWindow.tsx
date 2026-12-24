@@ -109,7 +109,7 @@ export function SettingsWindow({
 }: SettingsWindowProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'account');
   const [name, setName] = useState(user?.fullName ?? '');
-  const [username, setUsername] = useState(user?.username ?? user?.email.split('@')[0] ?? '');
+  const [username, setUsername] = useState(user?.username ?? user?.email?.split('@')[0] ?? '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl ?? '');
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileMessage, setProfileMessage] = useState('');
@@ -128,7 +128,7 @@ export function SettingsWindow({
   }, [initialTab]);
   useEffect(() => {
     setName(user?.fullName ?? '');
-    setUsername(user?.username ?? user?.email.split('@')[0] ?? '');
+    setUsername(user?.username ?? user?.email?.split('@')[0] ?? '');
     setAvatarUrl(user?.avatarUrl ?? '');
   }, [user?.fullName, user?.username, user?.avatarUrl]);
 
@@ -256,7 +256,7 @@ export function SettingsWindow({
                 </span>
                 <div className="min-w-0">
                   <h3 className="truncate text-sm font-bold text-app-text">{name || user?.fullName || 'Arcivo user'}</h3>
-                  <p className="truncate text-[11px] text-app-muted">{user?.email ?? 'Signed in'}</p>
+                  <p className="truncate text-[11px] text-app-muted">{user?.email ?? (user?.username && '@' + user.username) ?? 'Signed in'}</p>
                   <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-brand-sage-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-brand-sage-700 dark:text-brand-sage-300">
                     <Check className="h-2.5 w-2.5" />
                     {user?.emailVerified ? 'Verified account' : 'Personal archive'}
@@ -729,7 +729,7 @@ export function SettingsWindow({
               <SectionTitle icon={RefreshCw} title="Connection" />
               <p className="mt-1.5 font-mono text-[10px] text-app-subtle">Arcivo sync service · v1</p>
               <p className="mt-1 text-[10px] text-app-muted">
-                Active session for {user?.email ?? 'this account'}.
+                Active session for {user?.email ?? (user?.username && '@' + user.username) ?? 'this account'}.
               </p>
             </Panel>
           </div>

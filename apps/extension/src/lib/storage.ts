@@ -1,6 +1,7 @@
 export interface ExtensionUser {
   id: string;
-  email: string;
+  email: string | null;
+  username?: string | null;
   fullName: string;
   avatarUrl: string | null;
 }

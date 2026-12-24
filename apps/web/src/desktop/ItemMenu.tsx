@@ -1,5 +1,5 @@
 import { useContext, useState, type MouseEvent, type ReactNode } from 'react';
-import { Ellipsis, ExternalLink, Sparkles, StickyNote, Star } from 'lucide-react';
+import { Ellipsis, ExternalLink, Sparkles, StickyNote, Star, Trash2 } from 'lucide-react';
 import type { WorkspaceResource } from '../data/workspace';
 import type { WorkspaceNote } from '../lib/notes';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
@@ -12,7 +12,7 @@ export function ItemMenuButton({ title }: { title: string }) {
       data-item-menu
       aria-label={'More actions for ' + title}
       aria-haspopup="menu"
-      title="More actions · Open with FRIDAY"
+      title="More actions"
       className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-app-panel/90 text-app-text shadow-sm hover:bg-app-card hover:text-app-accent focus-visible:ring-2 focus-visible:ring-app-accent">
       <Ellipsis size={16} />
     </button>
@@ -26,10 +26,11 @@ interface Props {
   openSave: (id: string) => void;
   openNote: (id: string) => void;
   favorite: (id: string) => void;
+  requestDelete: (id: string) => void;
 }
 
 // Delegate to the workspace so a menu never gets clipped by a window or scrolling pane.
-export function ItemMenus({ children, resources, notes, openSave, openNote, favorite }: Props) {
+export function ItemMenus({ children, resources, notes, openSave, openNote, favorite, requestDelete }: Props) {
   const tools = useContext(Tools);
   const [menu, setMenu] = useState<{ id: string; type: 'save' | 'note'; x: number; y: number } | null>(null);
 
@@ -72,6 +73,9 @@ export function ItemMenus({ children, resources, notes, openSave, openNote, favo
       items.push({ type: 'divider' }, {
         id: 'favorite', label: save.isFavorite ? 'Remove from Liked' : 'Add to Liked',
         icon: Star, onSelect: () => favorite(id),
+      }, {
+        id: 'delete-save', label: 'Delete save…', icon: Trash2, danger: true,
+        onSelect: () => requestDelete(id),
       });
     } else if (note?.resourceId) {
       const linkedId = note.resourceId;

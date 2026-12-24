@@ -7,6 +7,10 @@
     "apps/*"
   ],
   "scripts": {
+    "db:supabase:check": "node apps/api/scripts/supabase.mjs check",
+    "db:supabase:deploy": "node apps/api/scripts/supabase.mjs deploy",
+    "dev:supabase": "node apps/api/scripts/supabase.mjs dev",
+    "start:supabase": "node apps/api/scripts/supabase.mjs start",
     "dev:api": "npm run start:dev --workspace=apps/api",
     "dev:web": "npm run dev --workspace=apps/web",
     "dev": "npm run dev:api",

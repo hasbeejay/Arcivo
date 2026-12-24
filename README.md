@@ -29,13 +29,13 @@ Arcivo is a full-stack personal internet archive and knowledge workspace. After 
 - **Live preview & metadata refresh:** `POST /resources/preview` previews fetched metadata in the web Save modal and the extension popup before saving; `POST /resources/:id/refresh-metadata` re-fetches metadata for an existing archive item from the resource drawer.
 - **Appearance & account:** light/dark theme, hue/preset accents, wallpapers + custom wallpaper upload, reduced-motion support, profile name/username/avatar upload, password change, account dropdown with Log Out.
 - **Notes app:** standalone markdown notes window with CRUD, plus notes attached to resources.
-- **Chrome extension (MV3):** email/password sign-in, session storage, editable link field prefilled from the active tab, live metadata preview for pasted/current links (DOM extraction fallback via content script), folder + optional tags, save to the archive. Shared backend with the web app.
+- **Chrome extension (MV3):** username or legacy email sign-in, session storage, editable link field prefilled from the active tab, live metadata preview for pasted/current links (DOM extraction fallback via content script), folder + optional tags, save to the archive. Shared backend with the web app.
 - **Demo account:** `demo@arcivo.app` / `Demo1234!` (also shows on the `/auth` page).
 
 ### Not Implemented (honest status)
 - Google Gemini AI summaries/tags are **not implemented**; `aiSummary` is an empty array and the UI shows an empty state.
 - Reader-mode snapshots (`@mozilla/readability`) are **not implemented**; `hasSnapshot` is always `false`.
-- Google Sign-In is fully wired in API/web, but requires a real OAuth client ID. Without `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` the API returns `503` for `/auth/google` and the web button is disabled with a setup hint.
+- Google Sign-In is fully wired in API/web, but requires a real OAuth client ID. Without `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` the API returns `503` for `/auth/google` and the web button stays hidden until the web client ID is set.
 - Instagram and some social sites block server-side scraping; those links are archived with best-effort/fallback metadata, and the extension can contribute metadata extracted from the active tab's DOM.
 - YouTube works without a key via oEmbed + thumbnail fallback; duration and richer description require `YOUTUBE_API_KEY` (YouTube Data API v3).
 
@@ -182,8 +182,8 @@ The Chrome popup also offers **Use visible tab screenshot as preview** for the c
 All routes except `/auth/register`, `/auth/login`, `/auth/google`, `/auth/refresh` require `Authorization: Bearer <access-or-extension-token>`.
 
 ### Authentication (`/auth`)
-- `POST /register` — `{ email, password, fullName }` → user + access/refresh tokens.
-- `POST /login` — `{ email, password }` → user + tokens.
+- `POST /register` — `{ username, password }` → user + access/refresh tokens.
+- `POST /login` — `{ username, password }` or `{ email, password }` for existing accounts → user + tokens.
 - `POST /google` — Google ID token exchange (`503` if `GOOGLE_CLIENT_ID` missing).
 - `POST /refresh` — `{ refreshToken }` → rotated token pair.
 - `GET /me` — current profile.
@@ -357,6 +357,26 @@ cd Arcivo
 npm install
 ```
 
+### Supabase option
+
+Arcivo uses Supabase as hosted PostgreSQL behind NestJS and Prisma. Existing login, JWTs, and client API endpoints stay unchanged. Use a fresh Supabase project and keep the `arcivo` schema outside the Data API’s exposed schemas. See [Supabase connection options](https://supabase.com/docs/guides/database/connecting-to-postgres) and [Data API security](https://supabase.com/docs/guides/api/securing-your-api).
+
+1. Use Node 20.12+ or Node 22+ for the Supabase scripts. Configure the normal API environment as in step 4. Keep the local `DATABASE_URL` unchanged.
+2. If needed, copy `apps/api/.env.supabase.example` to `apps/api/.env.supabase`. In Supabase, choose **Connect → Session pooler → URI** on port 5432. Paste the URI into `SUPABASE_DATABASE_URL`, leaving its password placeholder intact. Put the database password into `SUPABASE_DB_PASSWORD`. The script URL-encodes it. An already encoded complete URI also works with the password field empty. For deployment these two variables can come from host secrets.
+3. Run the following from the repository root. The check is read-only. Deploy applies pending migrations to the hosted database. Start uses the compiled API, so stop any existing local API on the same port before switching.
+
+```bash
+npm run prisma:generate --workspace=apps/api
+npm run db:supabase:check
+npm run db:supabase:deploy
+npm run build:api
+npm run start:supabase
+```
+
+For live API development, use `npm run dev:supabase` instead of the build and start commands after deployment. Both startup modes verify the private schema, search extension and table access. Use the usual web and extension clients. This profile requires TLS, uses three session connections, and targets the `arcivo` schema. The migration installs `pg_trgm` for search. If that extension already belongs to another schema, the preflight stops to avoid moving a shared extension. A fresh project is simplest.
+
+Migrations create the structure only. Existing local accounts, archives and notes require a separate data transfer. Keep tests on a local database. To return to local development, stop the hosted API process and run `npm run dev:api` with Docker running. Never store credentials in a Vite or extension variable.
+
 ### 3. Start PostgreSQL
 ```bash
 docker compose up -d
@@ -376,7 +396,7 @@ GOOGLE_CLIENT_ID=""         # enables POST /auth/google
 VITE… (web) VITE_GOOGLE_CLIENT_ID=""  # must match GOOGLE_CLIENT_ID
 YOUTUBE_API_KEY=""          # enables YouTube Data API v3 metadata
 GOOGLE_BOOKS_API_KEY=""     # identifies public Google Books API requests
-GEMINI_API_KEY=""           # reserved; AI summaries not implemented
+GEMINI_API_KEY=""           # enables FRIDAY chat and summaries
 ```
 Leave `NODE_ENV=test` unset for dev; under test runs metadata scraping is skipped so tests are offline/deterministic.
 
@@ -396,15 +416,15 @@ npm run dev:api
 # terminal 2 — Vite web app on http://localhost:5173
 npm run dev:web
 ```
-Open `http://localhost:5173`, go to **Open workspace** / `/auth`, and sign in with the seeded demo account (`demo@arcivo.app` / `Demo1234!`) or register a new account.
+Open `http://localhost:5173`, go to **Open workspace** / `/auth`, and sign in or create an account. Choose 3–30 letters, numbers or underscores for your username and at least 8 characters for your password. Usernames are case-insensitive. No email or one-time code is required.
 
-> **Google Sign-In setup (optional):** create a Web OAuth client ID at Google Cloud Console, add `http://localhost:5173` as an authorized JavaScript origin, and set the same client ID in `apps/api/.env` (`GOOGLE_CLIENT_ID`) and `apps/web/.env` (`VITE_GOOGLE_CLIENT_ID`). Restart both servers.
+> **Google Sign-In setup (optional):** create a Web OAuth client ID at Google Cloud Console, add `http://localhost` and the exact web origins you use (e.g. `http://localhost:5173` and `http://localhost:5174`) as authorized JavaScript origins, and set the same client ID in `apps/api/.env` (`GOOGLE_CLIENT_ID`) and `apps/web/.env` (`VITE_GOOGLE_CLIENT_ID`). Restart both servers.
 
 ### 7. Load the Chrome Extension
 1. Build: `npm run build --workspace=apps/extension`.
 2. Open `chrome://extensions`, enable **Developer mode**.
 3. **Load unpacked** → select `apps/extension/dist`.
-4. The popup signs in with email/password (or demo account), stores a 90-day extension token in `chrome.storage.local`, and pre-fills the active tab's URL. Users can paste/edit **any** http(s) link, preview fetched metadata (title, description, thumbnail, source, author, duration), pick a folder and optional tags, and save it to the archive; the content script supplies DOM metadata fallback for the active tab. The API must be reachable at `http://localhost:4000` (adjust `host_permissions` for deployed API URLs).
+4. The popup signs in with username and password or an existing email login, stores a 90-day extension token in `chrome.storage.local`, and pre-fills the active tab's URL. Users can paste/edit **any** http(s) link, preview fetched metadata (title, description, thumbnail, source, author, duration), pick a folder and optional tags, and save it to the archive; the content script supplies DOM metadata fallback for the active tab. The API must be reachable at `http://localhost:4000` (adjust `host_permissions` for deployed API URLs).
 
 ---
 

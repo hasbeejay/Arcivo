@@ -2,24 +2,15 @@ import { motion, useReducedMotion } from 'motion/react';
 import {
   Bookmark,
   Check,
-  Cloud,
   FileText,
   Folder,
-  Mail,
-  ShieldCheck,
   Sparkles,
   Star,
   Tag,
 } from 'lucide-react';
 import { TiltCard } from '../ui/TiltCard';
 
-const bullets = [
-  { icon: Mail, title: 'Email or Google', body: 'One identity, whichever way you prefer to sign in.' },
-  { icon: Cloud, title: 'Extension included', body: 'The toolbar popup signs into this same account.' },
-  { icon: ShieldCheck, title: 'Private by default', body: 'Your archive, notes and snapshots belong to you.' },
-];
-
-export function AuthShowcase() {
+export function AuthShowcase({username}: {username?: string}) {
   const reduced = useReducedMotion();
 
   return (
@@ -30,16 +21,16 @@ export function AuthShowcase() {
       </span>
 
       <h2 className="mt-5 max-w-md text-balance text-4xl font-extrabold leading-[1.02] tracking-tight text-app-text xl:text-[2.9rem]">
-        One account.
-        <span className="font-display text-gradient mt-1 block italic">Everything remembered.</span>
+        Save what matters.
+        <span className="font-display text-gradient mt-1 block italic">Find it again.</span>
       </h2>
       <p className="mt-4 max-w-sm text-sm leading-relaxed text-app-muted">
-        Sign in to open your workspace, and the Chrome extension picks up the same session automatically.
+        Keep the article, the note and the reason you saved it together.
       </p>
 
       <div className="relative mt-9 h-[340px] w-full max-w-[440px] [perspective:1200px]">
-        <div className="animate-breathe absolute left-1/2 top-1/2 h-[280px] w-[280px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-tr from-brand-sage-400/40 via-brand-cream-400/30 to-brand-coral-400/30 blur-3xl" />
-        <div className="animate-spin-slow absolute left-1/2 top-1/2 h-[310px] w-[310px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-app-accent/20" />
+        <div className="motion-safe:animate-breathe absolute left-1/2 top-1/2 h-[280px] w-[280px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-tr from-brand-sage-400/40 via-brand-cream-400/30 to-brand-coral-400/30 blur-3xl" />
+        <div className="motion-safe:animate-spin-slow absolute left-1/2 top-1/2 h-[310px] w-[310px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-app-accent/20" />
 
         <TiltCard className="h-full" wrapperClassName="h-full" intensity={5}>
           {/* Main archive card */}
@@ -84,8 +75,8 @@ export function AuthShowcase() {
               <Check className="h-3 w-3" />
             </span>
             <div>
-              <p className="text-[9px] font-semibold text-brand-sage-700 dark:text-brand-sage-200">Session synced</p>
-              <p className="text-[7px] text-brand-sage-700/70 dark:text-brand-sage-200/70">Web · Extension</p>
+              <p className="max-w-[180px] truncate text-[11px] font-semibold text-brand-sage-700 dark:text-brand-sage-200">{username ? '@' + username : 'Saved to Arcivo'}</p>
+              <p className="text-[10px] text-brand-sage-700/70 dark:text-brand-sage-200/70">Personal archive</p>
             </div>
           </motion.div>
 
@@ -129,24 +120,6 @@ export function AuthShowcase() {
         </TiltCard>
       </div>
 
-      <ul className="mt-8 space-y-4">
-        {bullets.map((bullet, index) => (
-          <motion.li
-            key={bullet.title}
-            initial={reduced ? false : { opacity: 0, x: -14 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.15 + index * 0.08, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-            className="flex items-start gap-3">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-app-border/10 bg-app-panel/60 text-app-accent backdrop-blur-xl">
-              <bullet.icon className="h-3.5 w-3.5" />
-            </span>
-            <div>
-              <p className="text-[12px] font-semibold text-app-text">{bullet.title}</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-app-muted">{bullet.body}</p>
-            </div>
-          </motion.li>
-        ))}
-      </ul>
     </div>
   );
 }

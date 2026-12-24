@@ -135,10 +135,10 @@ function expiryFromToken(token: string): number {
   return Date.now() + 30 * 24 * 60 * 60 * 1000;
 }
 
-export async function signIn(email: string, password: string): Promise<StoredSession> {
+export async function signIn(identifier: string, password: string): Promise<StoredSession> {
   const account = await request<LoginResponse>('/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email: email.trim(), password }),
+    body: JSON.stringify({ [identifier.includes('@') ? 'email' : 'username']: identifier.trim(), password }),
   });
 
   const extension = await request<ExtensionTokenResponse>('/auth/extension-token', {
