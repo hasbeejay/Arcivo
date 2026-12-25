@@ -61,7 +61,7 @@ export function ItemMenus({ children, resources, notes, openSave, openNote, favo
     items.push(
       { id: 'open', label: save ? 'Open save' : 'Open note', icon: save ? ExternalLink : StickyNote,
         onSelect: () => save ? openSave(id) : openNote(id) },
-      { id: 'friday', label: 'Open with FRIDAY', icon: Sparkles, iconColor: '#9180ed',
+      { id: 'friday', label: 'Open with FRIDAY', icon: Sparkles, app: 'friday',
         onSelect: () => tools({ type: 'friday', target: { type, id, title } }) },
     );
     if (save) {

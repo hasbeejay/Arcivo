@@ -398,12 +398,12 @@ export function NotesWindow({
         )}
         {menu === 'delete' && selected && (
           <div className="note-strip text-xs">
-            <span className="mr-auto">Delete this note?</span>
+            <span className="mr-auto">Move this note to the Recycle Bin?</span>
             <button className="note-option" onClick={() => setMenu(null)}>
               Cancel
             </button>
             <button
-              className="rounded-lg bg-rose-600 px-3 py-1.5 font-semibold text-white"
+              className="arcivo-danger rounded-lg px-3 py-1.5 font-semibold"
               disabled={busy}
               onClick={async () => {
                 if (await navigate('delete')) {
@@ -411,12 +411,12 @@ export function NotesWindow({
                   setMenu(null);
                 }
               }}>
-              Delete
+              Move to Bin
             </button>
           </div>
         )}
         {error && (
-          <div role="alert" className="note-strip text-xs text-rose-600 dark:text-rose-300">
+          <div role="alert" className="note-strip text-xs text-app-danger">
             {error}
             <button
               className="note-option"
@@ -435,7 +435,7 @@ export function NotesWindow({
               Capture an idea or keep a reading list alongside your saved links.
             </p>
             <button
-              className="rounded-xl bg-brand-berry-600 px-4 py-2 text-sm font-semibold text-white"
+              className="arcivo-primary rounded-xl px-4 py-2 text-sm font-semibold"
               disabled={busy}
               onClick={() => void create()}>
               Write a note

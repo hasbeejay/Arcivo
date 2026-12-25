@@ -1,4 +1,6 @@
+import { SymbolIcon } from './SymbolIcon';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { IconName } from './AppIcon';
 import type { LucideIcon } from 'lucide-react';
 
 export type ContextMenuEntry =
@@ -10,7 +12,9 @@ export type ContextMenuEntry =
       icon: LucideIcon;
       shortcut?: string;
       danger?: boolean;
+      folderId?: string;
       iconColor?: string;
+      app?: IconName;
       onSelect: () => void;
     };
 
@@ -104,14 +108,11 @@ export function ContextMenu({ x, y, items, onClose, above = false }: ContextMenu
             }}
             className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11.5px] font-medium transition-colors ${
               entry.danger
-                ? 'text-brand-berry-600 hover:bg-brand-berry-500/12 dark:text-brand-coral-300'
+                ? 'text-app-danger hover:bg-brand-berry-500/12'
                 : 'text-app-text hover:bg-app-accent/12 hover:text-app-accent'
             }`}
           >
-            <Icon
-              className={`h-3.5 w-3.5 shrink-0 ${entry.danger ? '' : 'text-app-subtle'}`}
-              style={entry.iconColor ? { color: entry.iconColor } : undefined}
-            />
+            <SymbolIcon icon={Icon} folderId={entry.folderId} color={entry.iconColor} app={entry.app} />
             <span title={entry.label} className="min-w-0 flex-1 truncate">
               {entry.label}
             </span>

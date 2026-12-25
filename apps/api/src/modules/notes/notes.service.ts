@@ -1,3 +1,4 @@
+import { moveToBin } from '../recycle.js';
 import { noteTitle } from './note-title.js';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -81,14 +82,7 @@ export class NotesService {
   }
 
   async remove(userId: string, id: string) {
-    const existing = await this.prisma.note.findFirst({
-      where: { id, userId },
-      select: { id: true },
-    });
-    if (!existing) throw new NotFoundException('Note not found.');
-
-    await this.prisma.note.delete({ where: { id } });
-    return { deleted: true };
+    return moveToBin(this.prisma, userId, 'note', id);
   }
 
   private async assertResource(userId: string, resourceId: string) {

@@ -1,8 +1,7 @@
 import { OverviewTiles } from './WindowOverview';
 import { appNames } from './types';
 import { AppIcon } from './AppIcon';
-import { useGenie } from './genie';
-import { useContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   Maximize2,
@@ -51,7 +50,12 @@ export function Window({
   const liveBoundsRef = useRef<WindowBounds | null>(null);
   const frameRef = useRef(0);
   const prefersReducedMotion = useReducedMotion();
-  useGenie(sectionRef, id, minimized, compact && !active && !minimized, !!prefersReducedMotion, !!tile);
+  const backgrounded = compact && !active && !minimized;
+  const inactive = minimized || backgrounded || !!tile;
+
+  useLayoutEffect(() => {
+    if (sectionRef.current) sectionRef.current.inert = inactive;
+  }, [inactive]);
 
   useEffect(() => {
     return () => stopRef.current?.();
@@ -63,7 +67,7 @@ export function Window({
       if (mode === 'drag' && (maximized || (event.target as Element).closest('[data-no-drag]'))) return;
       event.preventDefault();
       event.stopPropagation();
-      onFocus(id);
+      if (!active) onFocus(id);
 
       const startX = event.clientX;
       const startY = event.clientY;
@@ -73,7 +77,7 @@ export function Window({
       setInteracting(mode);
       const previousCursor = document.body.style.cursor;
       document.body.style.cursor = mode === 'drag' ? 'grabbing' : 'nwse-resize';
-      if (mode === 'drag' && element) element.style.willChange = 'transform, translate';
+      if (mode === 'drag' && element) element.style.willChange = 'transform, translate, opacity';
 
       const compute = (clientX: number, clientY: number): WindowBounds => {
         const dx = clientX - startX;
@@ -164,7 +168,7 @@ export function Window({
       window.addEventListener('pointerup', stop);
       window.addEventListener('pointercancel', stop);
     },
-    [bounds, id, maximized, onBoundsChange, onFocus],
+    [active, bounds, id, maximized, onBoundsChange, onFocus],
   );
 
   const resizeHandles: { dir: ResizeDirection; className: string }[] = [
@@ -182,11 +186,13 @@ export function Window({
     <motion.section
       ref={sectionRef}
       data-app={app}
+      data-minimized={minimized || undefined}
+      data-backgrounded={backgrounded || undefined}
       aria-label={`${title} window`}
-      aria-hidden={minimized || (compact && !active) || undefined}
+      aria-hidden={inactive || undefined}
       initial={false}
       exit={{ opacity: 0, transition: { duration: prefersReducedMotion ? 0 : 0.14 } }}
-      onPointerDown={() => onFocus(id)}
+      onPointerDown={() => { if (!active) onFocus(id); }}
       style={{
         ...(tile && {
           '--overview-pose': `translate3d(${tile.left - bounds.x}px, ${tile.top - bounds.y}px, 0) scale(${tile.scale})`,
@@ -196,7 +202,6 @@ export function Window({
         width: bounds.width,
         height: bounds.height,
         zIndex: z,
-        pointerEvents: minimized ? 'none' : undefined,
       }}
       className={`desktop-window pointer-events-auto absolute flex flex-col overflow-hidden rounded-[14px] ${
         active ? 'desktop-window-active' : 'desktop-window-idle'

@@ -1,8 +1,11 @@
+import { RecycleBin } from './RecycleBin';
+import { SymbolIcon } from './SymbolIcon';
 import { ItemMenuButton } from './ItemMenu';
 import { FridayButton, Tools } from './Friday';
-import { Network, WandSparkles, Tv } from 'lucide-react';
+import { AppIcon, type IconName } from './AppIcon';
+import { Network, Trash2, WandSparkles, TvMinimalPlay } from 'lucide-react';
 import type { WorkspaceNote } from '../lib/notes';
-import { useContext, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertCircle,
   Check,
@@ -13,6 +16,7 @@ import {
   LayoutGrid,
   List,
   Loader2,
+  Palette,
   Plus,
   Search,
   ShieldCheck,
@@ -64,8 +68,10 @@ interface FinderProps {
   onRetry: () => void;
   onOpenResource: (id: string) => void;
   onToggleFavorite: (id: string) => void;
+  onRestore: () => void;
   onNewSave: (folderId?: string) => void;
   onCreateFolder: (name: string) => Promise<void>;
+  onFolderColor: (folder: WorkspaceFolder) => void;
   onMoveResource: (resourceId: string, folderId: string) => void;
   onFolderContextMenu?: (folder: WorkspaceFolder, event: React.MouseEvent) => void;
   onCreateCollection: (name: string) => Promise<void>;
@@ -94,7 +100,7 @@ const emptyFilters: Filters = { type: '', tags: [], favorite: false, folderId: '
 const smartItems: SmartItem[] = [
   { id: 'all', label: 'All Saves', icon: Layers },
   { id: 'liked', label: 'Liked', icon: Star },
-  { id: 'watchlist', label: 'Watchlist', icon: Tv },
+  { id: 'watchlist', label: 'Watchlist', icon: TvMinimalPlay },
   { id: 'recent', label: 'Recent', icon: Clock },
   { id: 'notes', label: 'Notes', icon: StickyNote },
 ];
@@ -102,6 +108,7 @@ const smartItems: SmartItem[] = [
 const kindOrder = Object.keys(kindTitles) as ResourceKind[];
 
 const viewCopy: Record<SmartView, { subtitle: string; emptyTitle: string; empty: string }> = {
+  bin: { subtitle: 'Deleted items', emptyTitle: 'Your Recycle Bin is empty', empty: 'Deleted items appear here.' },
   all: {
     subtitle: 'Everything you have archived, in one place.',
     emptyTitle: 'Your archive is empty',
@@ -115,7 +122,7 @@ const viewCopy: Record<SmartView, { subtitle: string; emptyTitle: string; empty:
   liked: {
     subtitle: 'The saves you keep coming back to.',
     emptyTitle: 'Nothing liked yet',
-    empty: 'Tap the star on any save to keep it in this folder.',
+    empty: 'Tap the heart on any save to keep it in this folder.',
   },
   recent: {
     subtitle: 'Links saved in the last seven days.',
@@ -213,8 +220,10 @@ export function Finder({
   onRetry,
   onOpenResource,
   onToggleFavorite,
+  onRestore,
   onNewSave,
   onCreateFolder,
+  onFolderColor,
   onMoveResource,
   onFolderContextMenu,
   onCreateCollection,
@@ -289,10 +298,12 @@ export function Finder({
     (filters.favorite ? 1 : 0) +
     (filters.folderId ? 1 : 0);
   const hasFilters = activeFilterCount > 0;
+  const isBin = location.type === 'smart' && location.id === 'bin';
+  const openBin = () => onNavigate({ type: 'smart', id: 'bin' });
   const isNotes = location.type === 'smart' && location.id === 'notes';
   const loading = isNotes ? notesLoading : archiveLoading;
   const error = isNotes ? notesError : archiveError;
-  const serverActive = !isNotes && (hasSearch || hasFilters);
+  const serverActive = !isBin && !isNotes && (hasSearch || hasFilters);
   const folderById = useMemo(() => new Map(folders.map(folder => [folder.id, folder])), [folders]);
   // Keep card callbacks stable while always dispatching to the latest desktop state.
   const handlers = useRef({ onOpenResource, onToggleFavorite, onRemoveFromCollection });
@@ -540,9 +551,7 @@ export function Finder({
   const sidebar = (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 px-3.5 pb-2 pt-3">
-        <span className="flex h-6 w-6 items-center justify-center rounded-[8px] bg-gradient-to-tr from-brand-berry-600 to-brand-coral-500 text-white shadow-sm">
-          <FolderIcon className="h-3 w-3" />
-        </span>
+        <AppIcon name="finder" size={24} />
         <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-app-muted">
           Finder
         </span>
@@ -558,12 +567,14 @@ export function Finder({
                 key={item.id}
                 active={active}
                 icon={Icon}
+                appIcon={item.id === 'all' ? 'finder' : undefined}
                 label={item.label}
                 count={item.count}
                 onClick={() => onNavigate({ type: 'smart', id: item.id })}
               />
             );
           })}
+          <SidebarRow active={isBin} icon={Trash2} label="Recycle Bin" onClick={openBin} />
         </SidebarGroup>
 
         <SidebarGroup label="Library">
@@ -599,7 +610,7 @@ export function Finder({
               key={folder.id}
               active={sameLocation(location, { type: 'folder', id: folder.id })}
               icon={FolderIcon}
-              iconClassName="text-[color:var(--row-color)]"
+              folderId={folder.id}
               color={folder.color}
               label={folder.name}
               count={folderCounts[folder.id] ?? 0}
@@ -640,7 +651,7 @@ export function Finder({
                 void submitFolder();
               }}>
               <div className="flex items-center gap-1 rounded-lg border border-app-accent/30 bg-app-card/70 px-2 py-1">
-                <FolderIcon className="h-3 w-3 shrink-0 text-app-subtle" />
+                <SymbolIcon accent icon={FolderIcon} size={16} />
                 <input
                   autoFocus
                   value={newFolderName}
@@ -683,7 +694,6 @@ export function Finder({
               key={collection.id}
               active={sameLocation(location, { type: 'collection', id: collection.id })}
               icon={collection.rules ? WandSparkles : Layers}
-              iconClassName="text-[color:var(--row-color)]"
               color={collection.color}
               label={collection.name}
               count={collection.count}
@@ -771,15 +781,20 @@ export function Finder({
         ...smartItems.map((item) => ({
           key: `smart-${item.id}`,
           label: item.label,
-          icon: item.icon,
+          glyph: <SymbolIcon accent icon={item.icon} size={16} app={item.id === 'all' ? 'finder' : undefined} />,
           active: sameLocation(location, { type: 'smart', id: item.id }),
           go: () => onNavigate({ type: 'smart', id: item.id }),
           context: undefined,
         })),
+        {
+          key: 'recycle-bin', label: 'Recycle Bin', active: isBin,
+          glyph: <SymbolIcon icon={Trash2} accent size={16} />,
+          go: openBin, context: undefined,
+        },
         ...folders.map((folder) => ({
           key: `folder-${folder.id}`,
           label: folder.name,
-          icon: FolderIcon,
+          glyph: <SymbolIcon accent icon={FolderIcon} folderId={folder.id} color={folder.color} size={16} />,
           active: sameLocation(location, { type: 'folder', id: folder.id }),
           go: () => onNavigate({ type: 'folder', id: folder.id }),
           context: onFolderContextMenu
@@ -792,7 +807,7 @@ export function Finder({
         ...collections.map((collection) => ({
           key: `collection-${collection.id}`,
           label: collection.name,
-          icon: Layers,
+          glyph: <SymbolIcon accent icon={collection.rules ? WandSparkles : Layers} color={collection.color} size={16} />,
           active: sameLocation(location, { type: 'collection', id: collection.id }),
           go: () => onNavigate({ type: 'collection', id: collection.id }),
           context: onCollectionContextMenu
@@ -803,7 +818,6 @@ export function Finder({
             : undefined,
         })),
       ].map((item) => {
-        const Icon = item.icon;
         return (
           <button
             key={item.key}
@@ -815,7 +829,7 @@ export function Finder({
                 ? 'border-app-accent/30 bg-app-accent/15 text-app-accent'
                 : 'border-app-border/10 bg-app-card/40 text-app-muted'
             }`}>
-            <Icon className="h-3 w-3" />
+            {item.glyph}
             {item.label}
           </button>
         );
@@ -837,8 +851,17 @@ export function Finder({
 
       <div className="flex min-w-0 flex-1 flex-col">
         {compact && compactNav}
+        {isBin ? (
+          <RecycleBin refresh={onRestore} revision={[navigationKey, resources.length, notebook.length, folders.length, tags.length, collections.length].join('-')} />
+        ) : <>
 
         <div className="finder-tools flex flex-wrap items-center gap-2 border-b border-app-border/10 px-3 py-2">
+          {currentFolder && (
+            <button type="button" aria-label="Customize folder" title="Customize folder"
+              onClick={() => onFolderColor(currentFolder)} className="arcivo-action-glyph !h-8 !w-8 hover:ring-1 hover:ring-app-accent/50">
+              <Palette size={15} />
+            </button>
+          )}
           <div data-view={view} className="finder-view flex items-center gap-0.5 rounded-lg border border-app-border/10 bg-app-card/50 p-0.5">
             <button
               type="button"
@@ -862,7 +885,7 @@ export function Finder({
             </button>
           </div>
 
-          <label className="finder-search flex min-w-[140px] flex-1 items-center gap-2 rounded-lg border border-app-border/10 bg-app-card/50 px-2.5 py-1.5 focus-within:border-app-accent/40">
+          <label className="finder-search flex min-w-[140px] flex-1 items-center gap-2 rounded-lg border border-app-control bg-app-card/50 px-2.5 py-1.5 focus-within:border-app-accent/40">
             {searching && serverActive ? (
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-app-accent" />
             ) : (
@@ -900,7 +923,7 @@ export function Finder({
               <SlidersHorizontal className="h-3 w-3" />
               <span className="hidden sm:inline">Filters</span>
               {activeFilterCount > 0 && (
-                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-app-accent px-1 text-[9px] font-bold text-white">
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-app-accent px-1 text-[10px] font-bold text-app-on-accent">
                   {activeFilterCount}
                 </span>
               )}
@@ -933,11 +956,12 @@ export function Finder({
                           type="button"
                           aria-pressed={active}
                           onClick={() => setFilters((current) => ({ ...current, type: kind }))}
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                             active
                               ? 'border-app-accent/40 bg-app-accent/15 text-app-accent'
                               : 'border-app-border/10 bg-app-card/50 text-app-muted hover:text-app-text'
                           }`}>
+                          {kind ? <SymbolIcon accent icon={kindMeta[kind].icon} size={14} /> : <AppIcon name="finder" size={14} />}
                           {kind ? kindMeta[kind].label : 'All'}
                         </button>
                       );
@@ -1007,7 +1031,7 @@ export function Finder({
                       ? 'border-brand-caramel-500/40 bg-brand-caramel-500/10 text-brand-caramel-700 dark:text-brand-cream-300'
                       : 'border-app-border/10 bg-app-card/50 text-app-muted hover:text-app-text'
                   }`}>
-                  <Star className={`h-3.5 w-3.5 ${filters.favorite ? 'fill-current' : ''}`} />
+                  <AppIcon name="liked" size={16} />
                   Liked only
                   {filters.favorite && <Check className="ml-auto h-3 w-3" />}
                 </button>
@@ -1033,7 +1057,7 @@ export function Finder({
             type="button"
             aria-label={isNotes ? 'New Note' : 'New Save'}
             onClick={() => isNotes ? onOpenNote() : onNewSave(currentFolder?.id)}
-            className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-berry-600 to-brand-coral-500 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm shadow-brand-berry-600/25 transition-transform hover:-translate-y-0.5">
+            className="flex items-center gap-1.5 rounded-lg arcivo-primary px-2.5 py-1.5 text-[11px] font-semibold shadow-sm shadow-brand-berry-600/25 transition-transform hover:-translate-y-0.5">
             <Plus className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{isNotes ? 'New Note' : 'New Save'}</span>
           </button>
@@ -1115,7 +1139,7 @@ export function Finder({
             </div>
           ) : error ? (
             <div className="mt-4 flex flex-col items-center justify-center rounded-2xl border border-dashed border-app-border/15 bg-app-card/30 px-6 py-12 text-center">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-berry-500/10 text-brand-berry-600 dark:text-brand-coral-300">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-berry-500/10 text-app-danger">
                 <AlertCircle className="h-5 w-5" />
               </span>
               <h3 className="mt-3 text-sm font-bold text-app-text">Could not load your archive</h3>
@@ -1146,10 +1170,10 @@ export function Finder({
                       className="finder-card finder-note group flex h-full w-full min-w-0 flex-col break-words rounded-2xl border border-app-border/10 border-t-2 bg-app-card/85 p-3.5 text-left">
                       <div className="flex items-center justify-between gap-2 pr-16">
                         <span className="flex min-w-0 items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-app-subtle">
-                          <FolderIcon className="h-3 w-3 shrink-0" style={{ color: folder?.color }} />
+                          <SymbolIcon accent icon={FolderIcon} folderId={folder?.id} color={folder?.color} size={15} />
                           <span className="truncate">{note.resourceId ? folder?.name ?? 'Unfiled' : 'Notebook'}</span>
                         </span>
-                        <StickyNote className="h-3.5 w-3.5 shrink-0 text-brand-caramel-500" />
+                        <AppIcon name="notes" size={16} />
                       </div>
                       <h4 className="mt-2.5 line-clamp-2 text-[13px] font-bold leading-snug text-app-text transition-colors group-hover:text-app-accent">
                         {note.title || 'Untitled note'}
@@ -1213,7 +1237,10 @@ export function Finder({
             </div>
           ) : (
             <FinderEmpty
-              icon={hasNarrowing ? Search : location.type === 'smart' && location.id === 'liked' ? Star : location.type === 'collection' ? Layers : Sparkles}
+              icon={hasNarrowing ? Search
+                : location.type === 'smart' ? smartItems.find(item => item.id === location.id)?.icon ?? Sparkles
+                : location.type === 'collection' ? Layers
+                : location.type === 'folder' ? FolderIcon : kindMeta[location.id].icon}
               title={hasNarrowing ? 'Nothing matches that search' : emptyTitle(location)}
               body={
                 hasNarrowing
@@ -1244,6 +1271,7 @@ export function Finder({
             Chrome extension connected
           </span>
         </div>
+        </>}
       </div>
     </div>
   );
@@ -1298,8 +1326,9 @@ function SidebarRow({
   icon: Icon,
   label,
   count,
+  folderId,
   color,
-  iconClassName,
+  appIcon,
   onClick,
   onDragOver,
   onDragLeave,
@@ -1310,9 +1339,10 @@ function SidebarRow({
   active: boolean;
   icon: LucideIcon;
   label: string;
-  count: number;
+  count?: number;
+  folderId?: string;
   color?: string;
-  iconClassName?: string;
+  appIcon?: IconName;
   onClick: () => void;
   onDragOver?: React.DragEventHandler<HTMLButtonElement>;
   onDragLeave?: React.DragEventHandler<HTMLButtonElement>;
@@ -1328,7 +1358,6 @@ function SidebarRow({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       onContextMenu={onContextMenu}
-      style={color ? ({ '--row-color': color } as CSSProperties) : undefined}
       aria-current={active ? 'page' : undefined}
       className={`finder-row flex w-full items-center gap-2 rounded-lg px-2 py-[5px] text-left text-[11.5px] font-medium transition-colors ${
         dropActive ? 'bg-app-accent/20 ring-1 ring-app-accent/50 text-app-accent' :
@@ -1336,9 +1365,9 @@ function SidebarRow({
           ? 'bg-app-accent/12 text-app-accent'
           : 'text-app-muted hover:bg-app-hover/5 hover:text-app-text'
       }`}>
-      <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-app-accent' : 'text-app-subtle'} ${iconClassName ?? ''}`} />
+      <SymbolIcon accent icon={Icon} folderId={folderId} app={appIcon} size={16} color={color} />
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      <span className={`text-[9.5px] tabular-nums ${active ? 'text-app-accent/80' : 'text-app-subtle'}`}>
+      <span className={`text-[9.5px] tabular-nums ${active ? 'text-app-accent' : 'text-app-subtle'}`}>
         {count}
       </span>
     </button>
@@ -1361,7 +1390,7 @@ function FinderEmpty({
   return (
     <div className="mt-2 flex flex-col items-center justify-center rounded-2xl border border-dashed border-app-border/15 bg-app-card/30 px-6 py-12 text-center">
       <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-app-border/10 bg-app-panel/70 text-app-accent shadow-sm">
-        <Icon className="h-5 w-5" />
+        <SymbolIcon accent icon={Icon} size={30} />
       </span>
       <h3 className="mt-3 text-sm font-bold text-app-text">{title}</h3>
       <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-app-muted">{body}</p>

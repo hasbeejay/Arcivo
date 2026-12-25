@@ -320,7 +320,7 @@ export function Trail({
         </div>
       )}
       {error && (
-        <p role="alert" className="text-rose-500">
+        <p role="alert" className="text-app-danger">
           {error}
         </p>
       )}

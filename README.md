@@ -10,7 +10,7 @@
 
 > **Full Stack Web Development Lab (CS-301 L) — Semester Project**  
 > **Class:** BSCS 5A — Fall 2026  
-> **Team:** Haseeb Jalil (Lead), Taimur Sajid, M. Uzair, Sharuf Khan
+> **Team:** Haseeb Jalil (Lead, [@hasbeejay](https://github.com/hasbeejay)), Taimur Sajid, M. Uzair, Sharuf Khan
 
 ---
 
@@ -21,7 +21,10 @@ Arcivo is a full-stack personal internet archive and knowledge workspace. After 
 **Core archive flow:** save **any** link — articles, YouTube videos, Instagram reels, Spotify/SoundCloud music, books, GitHub repos, X/Twitter threads, or any website. Arcivo fetches its metadata (title, description, thumbnail, favicon, site name, author, duration when available) and stores it as an organized archive item, both from the web app's Save modal (with live preview) and from the Chrome extension (paste any link or use the active tab, preview the metadata, then save).
 
 ### Implemented Features
-- **macOS-style desktop:** menu bar, magnifying dock, animated window manager (focus, genie minimize, zoom, compact breakpoint), persisted desktop icons with drag layout, folder/collection/desktop context menus, Spotlight (`⌘K`/`⌘Space`), keyboard shortcuts.
+- **macOS-style desktop:** menu bar, magnifying dock, fade on minimize and restore, wallpaper transitions, zoom and compact layouts, persisted desktop icons with drag layout, folder creation from the desktop context menu, Spotlight (`⌘K`/`⌘Space`), keyboard shortcuts.
+- **Folder icons** — Select a default style in Settings → Appearance or right-click a folder and choose Customize folder. Style preferences and widget positions are stored in this browser.
+- **Desktop widgets** — Drag widgets to move them, or use Arrange to see them above open windows. The handles also support arrow keys. Select Arrange → Reset to return to the original positions. In Settings → Appearance, toggle the clock, calendar, weather and seven-day archive chart. Choose a city on the weather card to enable [Open-Meteo](https://open-meteo.com/) forecasts. City search and weather requests go directly to Open-Meteo.
+- **Recycle Bin** — Open it in Finder or from the Arcivo menu to restore deleted saves, notes, folders, collections and tags. Empty Bin asks for confirmation and permanently removes the listed items. Restore related items in reverse deletion order to recover their links. Restoring a folder leaves saves you have moved elsewhere in their new location.
 - **Finder explorer:** smart views (All Saves, Liked, Recent, Notes), library kinds including **Music**, folders, **Collections** (create inline, drag saves in, remove saves, rename/delete via context menu), grid/list layouts, sorting.
 - **Search & filters:** debounced server-side search (`GET /resources?q=...`) with relevance ranking, fuzzy/prefix matching, note/tag/folder-name matching; filter popover for **type (incl. Music), tags (AND), folder, Liked only**; active filter pills; sort by relevance/newest/oldest/title.
 - **Complete CRUD for 6 entities:** Resources, Folders, Notes (standalone + resource-linked), Tags, Collections (+ ordered items), Favorites.
@@ -114,6 +117,7 @@ Arcivo/
 | **Note** | `POST /notes` or `note` field on resource | `GET /notes` or resource `note` | `PATCH /notes/:id` | `DELETE /notes/:id` |
 | **Tag** | `POST /tags` (auto-created on save too) | `GET /tags` (with counts) | `PATCH /tags/:id` (rename/recolor) | `DELETE /tags/:id` (unlinks from resources) |
 | **Collection** | `POST /collections` (+ optional `resourceIds`) | `GET /collections`, `GET /collections/:id` | `PATCH /collections/:id`; add/remove items via `POST /:id/items`, `DELETE /:id/items/:resourceId` | `DELETE /collections/:id` |
+| **Recycle Bin** | Automatic on item deletion | `GET /recycle-bin` | `POST /recycle-bin/:id/restore` | `DELETE /recycle-bin/:id` or `DELETE /recycle-bin` with confirmed `ids` (permanent) |
 | **Favorite** | `POST /favorites/:resourceId` | `GET /favorites` (+ `GET /resources?favorite=true`) | `PATCH /resources/:id { isFavorite }` (or `POST /favorites/:resourceId`) | `DELETE /favorites/:resourceId` |
 
 All operations are scoped to the authenticated user; cross-account reads/writes return `404` and duplicate tag/collection names return `409`.
@@ -159,8 +163,10 @@ Migration `apps/api/prisma/migrations/20261219090000_search_tags_collections/mig
 | Spotify | oEmbed + embed page `__NEXT_DATA__` payload | `open.spotify.com` tracks/episodes/albums/playlists | ✅ Live (music kind, artist, duration, cover art) |
 | X / Twitter | oEmbed (`publish.twitter.com/oembed`) | `twitter.com`, `x.com` status links | ✅ Live (thread kind, author, text) |
 | GitHub | REST API (`api.github.com/repos/:owner/:repo`) | Repo links (fallback for gists/other) | ✅ Live (code kind, description, language, stars, owner, OG image) |
-| SoundCloud / Vimeo / TikTok | oEmbed endpoints | Matching links | ✅ Live (best-effort) |
-| Instagram | Embed page metadata (best-effort) + deterministic fallback | `instagram.com/reel|p|tv/...` | ⚠️ Best-effort — login walls often return fallback metadata; extension DOM hints improve accuracy |
+| SoundCloud / Vimeo | oEmbed endpoints | Matching links | ✅ Live (best-effort) |
+| TikTok | Public post metadata and oEmbed | Video, photo, and short share links | Best-effort. Artwork can expire. |
+| Instagram | Public post and captioned embed metadata | Post, reel, and share links | Best-effort. The extension can use metadata from the active tab. |
+| Medium | Public page metadata and author or publication RSS feed | Articles listed in the current feed | The fallback matches the article ID before using any feed metadata. |
 | Open Library Books API | `https://openlibrary.org/api/books?bibkeys=ISBN:{isbn}&format=json&jscmd=data` | ISBN in URL path/query on `openlibrary.org`, `books.google`, `goodreads` | ✅ Live (tried first) |
 | Google Books API | `https://www.googleapis.com/books/v1/volumes` | Same ISBN URLs when Open Library misses; `books.google` volume `id` URLs | Set `GOOGLE_BOOKS_API_KEY` for identified requests |
 | Deterministic fallback | URL hostname + path parsing | Any URL whose providers fail/time out | ✅ Always succeeds (`source: "fallback"`) |

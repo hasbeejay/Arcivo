@@ -1,27 +1,22 @@
+import { SymbolIcon } from '../../desktop/SymbolIcon';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { Check, Clipboard, FolderPlus, Link2, Loader2, X } from 'lucide-react';
+import { isAxiosError } from 'axios';
 import {
-  Check,
-  Folder as FolderIcon,
-  Globe,
-  Link2,
-  Loader2,
-  ShieldCheck,
-  Sparkles,
-  X,
-} from 'lucide-react';
-import {
+  categories,
   guessKind,
-  hostnameFromInput,
   kindMeta,
   resourceTimeLabel,
   titleFromUrl,
-  categories,
   type ResourceKind,
   type WorkspaceFolder,
+  type WorkspaceTag,
 } from '../../data/workspace';
 import { apiErrorMessage } from '../../lib/api';
 import { previewResource, type ResourcePreview } from '../../lib/resources';
+import { suggestTags } from '../../lib/tagSuggestions';
+import { AppIcon, FolderGlyph } from '../../desktop/AppIcon';
 
 export interface SaveDraft {
   title?: string;
@@ -35,162 +30,231 @@ export interface SaveDraft {
 interface SaveModalProps {
   initialTitle?: string;
   seasonUrl?: string;
-  onExisting?: (id: string) => void;
+  onExisting: (id: string) => void;
   open: boolean;
   folders: WorkspaceFolder[];
+  availableTags: WorkspaceTag[];
   defaultFolderId: string | null;
   onClose: () => void;
+  onCreateFolder: (name: string) => Promise<WorkspaceFolder>;
   onSave: (draft: SaveDraft) => Promise<void>;
 }
 
 type Phase = 'idle' | 'saving' | 'saved';
+type PreviewResult = { url: string; metadata: ResourcePreview | null };
 
-function normalizeUrl(value: string): string {
-  return /^https?:\/\//i.test(value) ? value : `https://${value}`;
+const fieldClass = 'w-full rounded-xl border border-app-control bg-app-card px-3 py-2.5 text-sm text-app-text outline-none placeholder:text-app-subtle focus:border-app-accent/60 focus:ring-2 focus:ring-app-accent/15';
+const quietButton = 'arcivo-secondary inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-app-control px-3 py-2 text-xs font-semibold text-app-text hover:bg-app-hover/10';
+const labelClass = 'mb-1.5 block text-xs font-semibold text-app-text';
+
+function parsePageUrl(value: string): URL | null {
+  const input = value.trim();
+  if (!input || input.length > 2048 || /\s/.test(input)) return null;
+  try {
+    const parsed = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(input) ? input : `https://${input}`);
+    if (!/^https?:$/.test(parsed.protocol) || !parsed.hostname.includes('.') || parsed.username || parsed.password) return null;
+    return parsed.href.length <= 2048 ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
-export function SaveModal({ seasonUrl = '', initialTitle = '', onExisting, open, folders, defaultFolderId, onClose, onSave }: SaveModalProps) {
+function getTags(value: string): string[] {
+  return [...new Set(value.split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean))];
+}
+
+export function SaveModal({
+  seasonUrl = '', initialTitle = '', onExisting, open, folders, availableTags, defaultFolderId,
+  onClose, onCreateFolder, onSave,
+}: SaveModalProps) {
   const [url, setUrl] = useState('');
   const [customTitle, setCustomTitle] = useState('');
   const [customKind, setCustomKind] = useState<ResourceKind | ''>('');
-  const [chosenFolder, setFolderId] = useState('');
-  const folderId = folders.some(folder => folder.id === chosenFolder) ? chosenFolder : folders[0]?.id ?? '';
-  const [tags, setTags] = useState('');
+  const [chosenFolder, setChosenFolder] = useState<string | null>(null);
+  const [tagInput, setTagInput] = useState('');
   const [note, setNote] = useState('');
-  const [error, setError] = useState('');
+  const [newFolder, setNewFolder] = useState<string | null>(null);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [folderError, setFolderError] = useState('');
+  const [urlError, setUrlError] = useState('');
+  const [saveError, setSaveError] = useState('');
   const [phase, setPhase] = useState<Phase>('idle');
-  const [remotePreview, setRemotePreview] = useState<ResourcePreview | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewError, setPreviewError] = useState('');
-  const [previewImageFailed, setPreviewImageFailed] = useState(false);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const timers = useRef<number[]>([]);
+  const [preview, setPreview] = useState<PreviewResult | null>(null);
+  const [conflict, setConflict] = useState<{ url: string; existing: NonNullable<ResourcePreview['duplicate']> } | null>(null);
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const folderSelectRef = useRef<HTMLSelectElement>(null);
+  const pasteRequest = useRef(0);
+  const reducedMotion = useReducedMotion();
+
+  const parsed = parsePageUrl(url);
+  const normalized = parsed?.href ?? '';
+  const matchingPreview = preview?.url === normalized ? preview : null;
+  const metadata = matchingPreview?.metadata;
+  const duplicate = conflict?.url === normalized ? conflict.existing : metadata?.duplicate;
+  const detectedKind = metadata?.kind ?? (normalized ? guessKind(normalized) : null);
+  const previewKind = customKind || detectedKind;
+  const kind = previewKind ? kindMeta[previewKind] : null;
+  const PreviewIcon = kind?.icon ?? Link2;
+  const previewTitle = customTitle.trim() || metadata?.title || (normalized ? titleFromUrl(normalized) : '');
+  const previewHost = metadata?.siteName || parsed?.hostname.replace(/^www\./, '');
+  const tagMetadata = metadata?.source !== 'fallback' ? metadata : null;
+  const previewTime = metadata && previewKind && resourceTimeLabel(previewKind, metadata.readingMinutes, metadata.durationMinutes);
+  const artwork = metadata?.thumbnailUrl;
+  const folderSelection = chosenFolder ?? defaultFolderId ?? folders[0]?.id ?? '';
+  const folder = folders.find(item => item.id === folderSelection);
+  const tags = getTags(tagInput);
+  const tagFragment = tagInput.split(',').at(-1)?.trim().toLowerCase() ?? '';
+  const selectedTags = tagFragment ? getTags(tagInput.slice(0, tagInput.lastIndexOf(',') + 1)) : tags;
+  const suggestions = open ? suggestTags({
+    url: parsed,
+    title: customTitle.trim() || tagMetadata?.title || '',
+    description: tagMetadata?.description,
+    siteName: tagMetadata?.siteName,
+    kind: previewKind,
+    library: availableTags,
+    selected: selectedTags,
+    fragment: tagFragment,
+  }) : [];
+  const busy = phase !== 'idle' || creatingFolder;
+  const canClose = phase === 'idle' && !creatingFolder;
 
   useEffect(() => {
     if (!open) return;
     setUrl(seasonUrl);
     setCustomTitle(initialTitle);
     setCustomKind(seasonUrl ? 'series' : '');
-    setTags('');
+    setChosenFolder(null);
+    setTagInput('');
     setNote('');
-    setError('');
+    setNewFolder(null);
+    setFolderError('');
+    setUrlError('');
+    setSaveError('');
     setPhase('idle');
-    setRemotePreview(null);
-    setPreviewLoading(false);
-    setPreviewError('');
-    setPreviewImageFailed(false);
-    setFolderId(defaultFolderId ?? '');
-    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 220);
-    return () => window.clearTimeout(focusTimer);
+    setPreview(null);
+    setConflict(null);
+    setFailedImage(null);
   }, [open, defaultFolderId, initialTitle, seasonUrl]);
 
   useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement;
+    const focusFrame = requestAnimationFrame(() => inputRef.current?.focus());
     return () => {
-      timers.current.forEach((timer) => window.clearTimeout(timer));
+      pasteRequest.current += 1;
+      cancelAnimationFrame(focusFrame);
+      const focused = document.activeElement;
+      if (opener instanceof HTMLElement && (focused === document.body || dialogRef.current?.contains(focused))) opener.focus();
     };
-  }, []);
+  }, [open]);
 
   useEffect(() => {
-    if (!open) return;
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && phase === 'idle') onClose();
+    if (!open || !normalized || phase !== 'idle') return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const metadata = await previewResource(normalized, controller.signal);
+        if (!controller.signal.aborted) setPreview({ url: normalized, metadata });
+      } catch {
+        if (!controller.signal.aborted) setPreview({ url: normalized, metadata: null });
+      }
+    }, 320);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
     };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+  }, [open, normalized, phase]);
+
+  useEffect(() => {
+    if (!open || phase !== 'saved') return;
+    const timer = window.setTimeout(onClose, 500);
+    return () => window.clearTimeout(timer);
   }, [open, phase, onClose]);
 
-  const trimmedUrl = url.trim();
-  const normalized = trimmedUrl ? normalizeUrl(trimmedUrl) : '';
-  const host = trimmedUrl ? hostnameFromInput(trimmedUrl) : null;
-  const detectedKind = remotePreview?.kind ?? (host ? guessKind(normalized) : null);
-  const previewKind = customKind || detectedKind;
-  const previewMeta = previewKind ? kindMeta[previewKind] : null;
-  const PreviewIcon = previewMeta?.icon ?? Link2;
-  const previewTitle = customTitle.trim() || remotePreview?.title || (host ? titleFromUrl(normalized) : '');
-  const previewHost = remotePreview?.siteName || host;
-  const previewDuration = remotePreview
-    ? resourceTimeLabel(
-        customKind || remotePreview.kind,
-        remotePreview.readingMinutes,
-        remotePreview.durationMinutes,
-      )
-    : null;
+  const updateUrl = (value: string) => {
+    pasteRequest.current += 1;
+    setUrl(value);
+    setUrlError('');
+    setSaveError('');
+    setFailedImage(null);
+  };
 
-  useEffect(() => {
-    if (!open || !host) {
-      setRemotePreview(null);
-      setPreviewLoading(false);
-      setPreviewError('');
-      return;
+  const pasteLink = async () => {
+    const request = ++pasteRequest.current;
+    try {
+      const value = (await navigator.clipboard.readText()).trim();
+      if (request !== pasteRequest.current) return;
+      if (!value) setUrlError('Your clipboard is empty. Copy a link first.');
+      else updateUrl(value);
+    } catch {
+      if (request === pasteRequest.current) setUrlError('Paste the link directly into the URL field.');
     }
-    setRemotePreview(null);
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      setPreviewLoading(true);
-      setPreviewError('');
-      try {
-        const metadata = await previewResource(normalized);
-        if (!cancelled) {
-          setRemotePreview(metadata);
-          setPreviewImageFailed(false);
-        }
-      } catch (previewFailure) {
-        if (!cancelled) {
-          setRemotePreview(null);
-          setPreviewError(apiErrorMessage(previewFailure));
-        }
-      } finally {
-        if (!cancelled) setPreviewLoading(false);
-      }
-    }, 420);
+    inputRef.current?.focus();
+  };
 
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [open, host, normalized]);
+  const closeFolderForm = () => {
+    setNewFolder(null);
+    setFolderError('');
+    folderSelectRef.current?.focus();
+  };
+
+  const addSuggestedTags = (names: string[]) => {
+    setTagInput(`${[...selectedTags, ...names].join(', ')}, `);
+    setSaveError('');
+  };
+
+  const createFolder = async () => {
+    const name = newFolder?.trim();
+    if (!name || busy) return;
+    setCreatingFolder(true);
+    setFolderError('');
+    try {
+      const created = await onCreateFolder(name);
+      setChosenFolder(created.id);
+      setNewFolder(null);
+      requestAnimationFrame(() => folderSelectRef.current?.focus());
+    } catch (error) {
+      setFolderError(apiErrorMessage(error));
+    } finally {
+      setCreatingFolder(false);
+    }
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (phase !== 'idle' || remotePreview?.duplicate) return;
-
-    if (!trimmedUrl) {
-      setError('Paste a link to archive.');
+    if (busy || duplicate || newFolder !== null) return;
+    if (!normalized) {
+      setUrlError(url.trim() ? 'Enter a valid web link, such as https://example.com.' : 'Enter a link to save.');
+      inputRef.current?.focus();
+      return;
+    }
+    if (tags.length > 10 || tags.some(tag => tag.length > 30)) {
+      setSaveError('Use up to 10 tags with 30 characters or fewer per tag.');
+      document.getElementById('save-tags')?.focus();
       return;
     }
 
-    try {
-      const parsed = new URL(normalized);
-      if (!/^https?:$/.test(parsed.protocol)) throw new Error('invalid protocol');
-      if (!parsed.hostname.includes('.')) throw new Error('invalid host');
-    } catch {
-      setError('That does not look like a valid URL. Try https://example.com/article.');
-      return;
-    }
-
-    setError('');
+    pasteRequest.current += 1;
+    setSaveError('');
     setPhase('saving');
-
     try {
       await onSave({
         url: normalized,
-        kind: customKind || undefined,
         title: customTitle.trim() || undefined,
-        folderId: folderId || folders[0]?.id || '',
-        tags: tags
-          .split(',')
-          .map((tag) => tag.trim().toLowerCase())
-          .filter(Boolean)
-          .slice(0, 6),
+        kind: customKind || undefined,
+        folderId: folder?.id ?? '',
+        tags,
         note: note.trim(),
       });
-
       setPhase('saved');
-      const closeTimer = window.setTimeout(() => onClose(), 720);
-      timers.current.push(closeTimer);
-    } catch (saveError) {
+    } catch (error) {
+      const existing = isAxiosError<{ existing?: NonNullable<ResourcePreview['duplicate']> }>(error)
+        && error.response?.status === 409 ? error.response.data.existing : undefined;
+      if (existing) setConflict({ url: normalized, existing });
+      else setSaveError(apiErrorMessage(error));
       setPhase('idle');
-      setError(apiErrorMessage(saveError));
     }
   };
 
@@ -202,305 +266,174 @@ export function SaveModal({ seasonUrl = '', initialTitle = '', onExisting, open,
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
-          <div
-            aria-hidden="true"
-            onClick={() => phase === 'idle' && onClose()}
-            className="absolute inset-0 bg-slate-950/50 backdrop-blur-sm dark:bg-black/65"
-          />
-
+          transition={{ duration: reducedMotion ? 0 : 0.18 }}
+          className="fixed inset-0 z-[115] flex items-end justify-center sm:items-center sm:p-4">
+          <div aria-hidden="true" onClick={() => canClose && onClose()} className="absolute inset-0 bg-slate-950/55" />
           <motion.div
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="save-modal-title"
-            initial={{ opacity: 0, y: 40, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 24, scale: 0.98 }}
-            transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-            className="relative flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-app-border/10 bg-app-panel/95 shadow-2xl backdrop-blur-2xl sm:rounded-3xl">
-            <div className="relative shrink-0 border-b border-app-border/10 px-5 py-4 sm:px-6">
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-brand-berry-500/10 via-brand-cream-400/10 to-brand-sage-400/15" />
-              <div className="relative flex items-start justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-brand-berry-600 to-brand-coral-500 text-white shadow-lg shadow-brand-berry-600/25">
-                    <Link2 className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <h3 id="save-modal-title" className="text-[15px] font-bold tracking-tight text-app-text">
-                      Archive something worth keeping
-                    </h3>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-app-muted">
-                      Save a streaming title, podcast, course or any link. You can adjust the title and category before saving.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => phase === 'idle' && onClose()}
-                  aria-label="Close"
-                  className="rounded-lg p-1.5 text-app-subtle transition-colors hover:bg-app-hover/10 hover:text-app-text">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
+            initial={{ y: reducedMotion ? 0 : 14 }}
+            animate={{ y: 0 }}
+            exit={{ y: reducedMotion ? 0 : 8 }}
+            transition={{ duration: reducedMotion ? 0 : 0.18 }}
+            onKeyDown={event => {
+              if (event.key === 'Escape') {
+                event.stopPropagation();
+                if (!canClose) return;
+                if (newFolder !== null) closeFolderForm();
+                else onClose();
+              }
+              if (event.key === 'Tab') {
+                const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:enabled, input:enabled, select:enabled, textarea:enabled'));
+                const first = controls[0];
+                const last = controls.at(-1);
+                if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
+                  event.preventDefault();
+                  (event.shiftKey ? last : first)?.focus();
+                }
+              }
+            }}
+            className="relative flex max-h-[92dvh] w-full max-w-2xl select-text flex-col overflow-hidden rounded-t-2xl border border-app-border/15 bg-app-panel shadow-2xl sm:rounded-2xl">
+            <header className="flex items-center gap-3 border-b border-app-border/10 px-4 py-3.5 sm:px-6">
+              <AppIcon name="new-save" size={36} />
+              <h2 id="save-modal-title" className="flex-1 text-base font-semibold tracking-tight text-app-text">Save to Arcivo</h2>
+              <button type="button" aria-label="Close" disabled={!canClose} onClick={onClose} className={quietButton}><X size={16} /></button>
+            </header>
 
             <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
-                <div>
-                  <label
-                    htmlFor="save-url"
-                    className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-app-muted">
-                    <Globe className="h-3 w-3" /> Page URL
-                  </label>
-                  <div className="relative">
-                    <Link2 className="absolute left-3.5 top-3 h-4 w-4 text-app-subtle" />
-                    <input
-                      ref={inputRef}
-                      id="save-url"
-                      type="text"
-                      value={url}
-                      onChange={(event) => {
-                        setUrl(event.target.value);
-                        setCustomTitle(initialTitle);
-                        setCustomKind('');
-                        if (error) setError('');
-                      }}
-                      placeholder="https://example.com/article/building-better-apis"
-                      className="w-full rounded-xl border border-app-border/10 bg-app-hover/5 py-2.5 pl-10 pr-10 text-[13px] text-app-text outline-none transition-all placeholder:text-app-subtle focus:border-app-accent/40 focus:bg-app-panel/60 focus:ring-4 focus:ring-app-accent/15"
-                    />
-                    {host && (
-                      <span className="absolute right-3 top-3 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500">
-                        <Check className="h-2.5 w-2.5" />
-                      </span>
-                    )}
-                  </div>
-                  <AnimatePresence initial={false}>
-                    {error && (
-                      <motion.p
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="overflow-hidden pt-1.5 text-[11px] font-medium text-rose-500">
-                        {error}
-                      </motion.p>
-                    )}
-                  </AnimatePresence>
-                </div>
-
-                <AnimatePresence initial={false}>
-                  {remotePreview?.duplicate && (
-                    <div key="duplicate" role="status" className="rounded-xl bg-app-accent/10 p-3 text-xs text-app-text">
-                      Already archived in {remotePreview.duplicate.folder} · {remotePreview.duplicate.title}
-                      <button type="button" className="ml-2 font-bold text-app-accent" onClick={() => {
-                        onClose();
-                        onExisting?.(remotePreview.duplicate!.id);
-                      }}>Open existing save</button>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                <fieldset disabled={busy} className="min-w-0 space-y-4 px-4 py-4 sm:px-6">
+                  <div>
+                    <label htmlFor="save-url" className={labelClass}>Page URL</label>
+                    <div className="flex items-stretch gap-2">
+                      <input
+                        id="save-url" ref={inputRef} value={url}
+                        type="text" inputMode="url" autoCapitalize="none" autoComplete="off" spellCheck={false}
+                        placeholder="https://example.com/article"
+                        aria-invalid={Boolean(urlError)} aria-describedby={urlError ? 'save-url-error' : undefined}
+                        onChange={event => updateUrl(event.target.value)} className={fieldClass}
+                      />
+                      <button type="button" onClick={() => void pasteLink()} className={quietButton}><Clipboard size={14} /> Paste</button>
                     </div>
-                  )}
-                  {host && previewMeta && (
-                    <motion.div key="preview"
-                      initial={{ opacity: 0, y: -6, height: 0 }}
-                      animate={{ opacity: 1, y: 0, height: 'auto' }}
-                      exit={{ opacity: 0, y: -6, height: 0 }}
-                      className="overflow-hidden">
-                      <div className="overflow-hidden rounded-xl border border-app-border/10 bg-app-hover/5">
-                        {remotePreview?.thumbnailUrl && !previewImageFailed && (
-                          <div className="relative h-32 w-full overflow-hidden bg-app-hover/10">
-                            <img
-                              src={remotePreview.thumbnailUrl}
-                              alt=""
-                              referrerPolicy="no-referrer"
-                              onError={() => setPreviewImageFailed(true)}
-                              className="h-full w-full object-contain"
-                            />
-                            <span className="absolute left-2.5 top-2.5 rounded-md border border-white/20 bg-black/45 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white backdrop-blur-sm">
-                              {previewMeta.label}
-                            </span>
-                          </div>
+                    {urlError && <p id="save-url-error" role="alert" className="mt-1.5 text-xs text-app-danger">{urlError}</p>}
+                  </div>
+
+                  {parsed && kind && (
+                    <div className="overflow-hidden rounded-xl border border-app-border/10 bg-app-card">
+                      <div className="flex items-center gap-3 p-3">
+                        {artwork && artwork !== failedImage ? (
+                          <img src={artwork} alt="" referrerPolicy="no-referrer" onError={() => setFailedImage(artwork)} className="h-16 w-20 shrink-0 rounded-lg bg-app-hover/10 object-cover sm:w-24" />
+                        ) : (
+                          <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-gradient-to-tr text-white ${kind.gradient}`}><PreviewIcon size={20} /></span>
                         )}
-                        <div className="flex items-start gap-3 p-2.5">
-                          {!remotePreview?.thumbnailUrl || previewImageFailed ? (
-                            <span
-                              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr text-white ${previewMeta.gradient}`}>
-                              {previewLoading ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <PreviewIcon className="h-4 w-4" />
-                              )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-app-text">{previewTitle}</p>
+                          <p className="truncate text-xs text-app-muted">{[previewHost, metadata?.author].filter(Boolean).join(' · ')}</p>
+                          {metadata?.description && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-app-muted">{metadata.description}</p>}
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-app-muted">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-app-accent/10 px-1.5 py-0.5 font-semibold text-app-accent"><SymbolIcon icon={kind.icon} gradient={kind.gradient} size={15} />{kind.label}</span>
+                            {previewTime && previewTime !== kind.label && <span>{previewTime}</span>}
+                            <span role="status" className="inline-flex items-center gap-1">
+                              {!matchingPreview && phase === 'idle' && <><Loader2 size={12} className="motion-safe:animate-spin" /> Loading preview</>}
+                              {matchingPreview && (!metadata || metadata.source === 'fallback') && 'Limited preview'}
+                              {metadata && metadata.source !== 'fallback' && (!artwork || artwork === failedImage) && 'Preview image unavailable'}
                             </span>
-                          ) : null}
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-[12px] font-semibold text-app-text">{previewTitle}</p>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-app-subtle">
-                              {previewHost && (
-                                <span className="flex items-center gap-1 font-mono">
-                                  {remotePreview?.faviconUrl && (
-                                    <img
-                                      src={remotePreview.faviconUrl}
-                                      alt=""
-                                      referrerPolicy="no-referrer"
-                                      onError={(event) => {
-                                        event.currentTarget.style.display = 'none';
-                                      }}
-                                      className="h-3 w-3 rounded-sm"
-                                    />
-                                  )}
-                                  {previewHost}
-                                </span>
-                              )}
-                              {remotePreview?.author && (
-                                <span className="truncate">· {remotePreview.author}</span>
-                              )}
-                            </div>
-                            {remotePreview?.description && (
-                              <p className="mt-1.5 line-clamp-2 text-[10.5px] leading-relaxed text-app-muted">
-                                {remotePreview.description}
-                              </p>
-                            )}
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                              <span className="rounded-full bg-app-accent/10 px-1.5 py-0.5 text-[9px] font-medium text-app-accent">
-                                {previewMeta.label}
-                              </span>
-                              {remotePreview && previewDuration && (
-                                <span className="rounded-full bg-app-hover/10 px-1.5 py-0.5 text-[9px] font-medium text-app-muted">
-                                  {previewDuration}
-                                </span>
-                              )}
-                              {previewLoading && (
-                                <span className="flex items-center gap-1 text-[9px] text-app-subtle">
-                                  <Loader2 className="h-2.5 w-2.5 animate-spin" /> Fetching metadata…
-                                </span>
-                              )}
-                              {remotePreview && !previewLoading && (
-                                <span className="flex items-center gap-1 text-[9px] text-emerald-600 dark:text-emerald-400">
-                                  <Check className="h-2.5 w-2.5" /> {remotePreview.thumbnailUrl && !previewImageFailed ? 'Image preview' : remotePreview.source === 'fallback' ? 'Link only' : 'Text preview'}
-                                </span>
-                              )}
-                            </div>
                           </div>
                         </div>
                       </div>
-                      {previewError && (
-                        <p className="mt-1.5 text-[10px] leading-relaxed text-amber-600 dark:text-amber-400">
-                          {previewError} You can still archive the link — metadata will be added when available.
-                        </p>
+                      {duplicate && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-app-border/10 bg-app-accent/5 px-3 py-2.5 text-xs">
+                          <p role="status" className="text-app-text">Already saved in {duplicate.folder || 'your archive'}</p>
+                          <button type="button" className="font-semibold text-app-accent hover:underline" onClick={() => { onClose(); onExisting(duplicate.id); }}>Open existing save</button>
+                        </div>
                       )}
-                    </motion.div>
+                    </div>
                   )}
-                </AnimatePresence>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="text-xs font-semibold text-app-muted">Category
-                    <select aria-label="Category" value={customKind}
-                      onChange={e => setCustomKind(e.target.value as ResourceKind | '')}
-                      className="mt-1 block w-full rounded-xl border border-app-border/10 bg-app-card p-2.5 text-app-text">
-                      <option value="">Auto{detectedKind ? ' · ' + categories[detectedKind] : ''}</option>
-                      {Object.entries(categories).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
-                    </select>
-                  </label>
-                  <label className="text-xs font-semibold text-app-muted">Title (optional)
-                    <input value={customTitle} onChange={e => setCustomTitle(e.target.value)} maxLength={300}
-                      placeholder={remotePreview?.title || 'Use page title'}
-                      className="mt-1 block w-full rounded-xl border border-app-border/10 bg-app-card p-2.5 text-app-text"/>
-                  </label>
-                </div>
-                {previewKind && ['movie','series','episode','streaming'].includes(previewKind) && (
-                  <p className="text-xs text-app-muted">Added to Watchlist when saved. Choose Movie or TV series if the page hides its type.</p>
-                )}
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="save-folder"
-                      className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-app-muted">
-                      <FolderIcon className="h-3 w-3" /> Folder
-                    </label>
-                    <select
-                      id="save-folder"
-                      value={folderId}
-                      onChange={(event) => setFolderId(event.target.value)}
-                      className="w-full rounded-xl border border-app-border/10 bg-app-hover/5 px-3 py-2.5 text-[12.5px] text-app-text outline-none transition-all focus:border-app-accent/40 focus:ring-4 focus:ring-app-accent/15">
-                      {folders.map((folder) => (
-                        <option key={folder.id} value={folder.id}>
-                          {folder.name}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="save-category" className={labelClass}>Category</label>
+                      <select id="save-category" value={customKind} onChange={event => setCustomKind(event.target.value as ResourceKind | '')} className={fieldClass}>
+                        <option value="">Auto{detectedKind ? ` · ${categories[detectedKind]}` : ''}</option>
+                        {Object.entries(categories).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="save-title" className={labelClass}>Title</label>
+                      <input id="save-title" value={customTitle} onChange={event => setCustomTitle(event.target.value)} maxLength={300} placeholder={metadata?.title || 'Use page title'} className={fieldClass} />
+                    </div>
+                  </div>
+                  {previewKind && ['movie', 'series', 'episode', 'streaming'].includes(previewKind) && <p className="flex items-center gap-1.5 text-xs text-app-muted"><AppIcon name="watchlist" size={17} />This save will also appear in Watchlist.</p>}
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="save-folder" className={labelClass}>Save to</label>
+                      <div className="flex items-stretch gap-2">
+                        {folder && <FolderGlyph folderId={folder.id} color={folder.color} size={20} className="self-center" />}
+                        <select ref={folderSelectRef} id="save-folder" value={folder?.id ?? ''} onChange={event => setChosenFolder(event.target.value)} className={fieldClass}>
+                          <option value="">No folder</option>
+                          {folders.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                        </select>
+                        <button type="button" onClick={() => newFolder === null ? setNewFolder('') : closeFolderForm()} aria-expanded={newFolder !== null} aria-controls="save-new-folder" className={quietButton}><FolderPlus size={15} /> New folder</button>
+                      </div>
+                      {newFolder !== null && (
+                        <div id="save-new-folder" className="mt-2 rounded-xl border border-app-border/10 bg-app-hover/5 p-2">
+                          <div className="flex gap-2">
+                            <input
+                              autoFocus aria-label="Folder name" placeholder="Folder name" maxLength={60} value={newFolder}
+                              onChange={event => { setNewFolder(event.target.value); setFolderError(''); }}
+                              onKeyDown={event => {
+                                if (event.key !== 'Enter') return;
+                                event.preventDefault();
+                                void createFolder();
+                              }}
+                              className={fieldClass}
+                            />
+                            <button type="button" onClick={() => void createFolder()} disabled={!newFolder.trim()} className={quietButton}>{creatingFolder ? 'Creating…' : 'Create'}</button>
+                          </div>
+                          {folderError && <p role="alert" className="mt-1.5 text-xs text-app-danger">{folderError}</p>}
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="save-tags" className={labelClass}>Tags</label>
+                      <input id="save-tags" value={tagInput} onChange={event => { setTagInput(event.target.value); setSaveError(''); }} placeholder="research, design" className={fieldClass} />
+                      {suggestions.length > 0 && (
+                        <div className="mt-2 space-y-1.5" role="group" aria-label="Suggested tags">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-app-muted">{tagFragment ? 'Matching tags' : 'Suggested tags'}</span>
+                            {parsed && !tagFragment && suggestions.length > 1 && (
+                              <button type="button" onClick={() => addSuggestedTags(suggestions)} className="text-[11px] font-semibold text-app-accent hover:underline">Add all</button>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {suggestions.map(tag => (
+                              <button key={tag} type="button" onClick={() => addSuggestedTags([tag])} className="rounded-md bg-app-accent/10 px-2 py-1 text-xs font-medium text-app-accent hover:bg-app-accent/20">+ {tag}</button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div>
-                    <label
-                      htmlFor="save-tags"
-                      className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-app-muted">
-                      <Sparkles className="h-3 w-3" /> Tags
-                    </label>
-                    <input
-                      id="save-tags"
-                      type="text"
-                      value={tags}
-                      onChange={(event) => setTags(event.target.value)}
-                      placeholder="api, design"
-                      className="w-full rounded-xl border border-app-border/10 bg-app-hover/5 px-3 py-2.5 text-[12.5px] text-app-text outline-none transition-all placeholder:text-app-subtle focus:border-app-accent/40 focus:ring-4 focus:ring-app-accent/15"
-                    />
+                    <label htmlFor="save-note" className={labelClass}>Note</label>
+                    <textarea id="save-note" rows={2} maxLength={2000} value={note} onChange={event => setNote(event.target.value)} placeholder="Why are you saving this?" className={`${fieldClass} resize-y`} />
                   </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="save-note"
-                    className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.14em] text-app-muted">
-                    Note <span className="normal-case tracking-normal text-app-subtle">(optional)</span>
-                  </label>
-                  <textarea
-                    id="save-note"
-                    rows={2}
-                    value={note}
-                    onChange={(event) => setNote(event.target.value)}
-                    placeholder="What do you want to do with this later?"
-                    className="w-full resize-none rounded-xl border border-app-border/10 bg-app-hover/5 px-3 py-2.5 text-[12.5px] text-app-text outline-none transition-all placeholder:text-app-subtle focus:border-app-accent/40 focus:ring-4 focus:ring-app-accent/15"
-                  />
-                  {note.trim() && (
-                    <p className="mt-1 text-[11px] text-app-muted">
-                      The first line becomes the title in Notes. You can rename it there.
-                    </p>
-                  )}
-                </div>
+                </fieldset>
               </div>
 
-              <div className="flex shrink-0 flex-col gap-3 border-t border-app-border/10 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-                <span className="flex items-center gap-1.5 text-[10px] text-app-subtle">
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-                  Link + fetched metadata stored
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => phase === 'idle' && onClose()}
-                    className="flex-1 rounded-xl px-4 py-2 text-[12px] font-semibold text-app-muted transition-colors hover:bg-app-hover/10 hover:text-app-text sm:flex-none">
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={phase !== 'idle' || !!remotePreview?.duplicate}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-brand-berry-600 via-brand-berry-500 to-brand-coral-500 px-4 py-2 text-[12px] font-semibold text-white shadow-lg shadow-brand-berry-600/25 transition-all hover:shadow-brand-berry-600/40 disabled:cursor-not-allowed disabled:opacity-90 sm:flex-none">
-                    {phase === 'saving' && (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Archiving…
-                      </>
-                    )}
-                    {phase === 'saved' && (
-                      <>
-                        <Check className="h-3.5 w-3.5" /> Saved
-                      </>
-                    )}
-                    {phase === 'idle' && (
-                      <>
-                        <Link2 className="h-3.5 w-3.5" /> Archive link
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
+              <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-app-border/10 px-4 py-3 sm:px-6">
+                {saveError && <p role="alert" className="basis-full text-xs text-app-danger">{saveError}</p>}
+                <button type="button" disabled={!canClose} onClick={onClose} className={quietButton}>Cancel</button>
+                <button type="submit" disabled={busy || Boolean(duplicate) || newFolder !== null} className="arcivo-primary inline-flex min-w-28 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold">
+                  {phase === 'saving' && <><Loader2 size={14} className="motion-safe:animate-spin" /> Saving…</>}
+                  {phase === 'saved' && <><Check size={14} /> Saved</>}
+                  {phase === 'idle' && 'Save link'}
+                </button>
+              </footer>
             </form>
           </motion.div>
         </motion.div>

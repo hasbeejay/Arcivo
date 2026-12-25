@@ -1,3 +1,4 @@
+import { SymbolIcon } from './SymbolIcon';
 import { useMemo, useRef, useState } from 'react';
 import { Bookmark, Folder, Layers, MessageCircle, Plus, Search, StickyNote, X } from 'lucide-react';
 import type { WorkspaceCollection, WorkspaceFolder, WorkspaceResource } from '../data/workspace';
@@ -56,7 +57,7 @@ export function FridayWindow({ resources, notes, folders, collections, flush }: 
           {(Object.keys(kinds) as Target['type'][]).map(type => {
             const TypeIcon = kinds[type].icon;
             return <button key={type} aria-pressed={kind === type} onClick={() => {setKind(type);setQuery('');}}>
-              <TypeIcon size={14}/>{kinds[type].label}
+              <SymbolIcon icon={TypeIcon} size={17} />{kinds[type].label}
             </button>;
           })}
         </div>
@@ -67,7 +68,7 @@ export function FridayWindow({ resources, notes, folders, collections, flush }: 
         <div className="source-list">
           {results.map(item => <button key={item.id} title={item.title}
             aria-pressed={source?.type === kind && source.id === item.id} onClick={() => select(item)}>
-            <Icon size={14}/><span className="truncate">{item.title}</span>
+            <SymbolIcon icon={Icon} size={17} /><span className="truncate">{item.title}</span>
           </button>)}
           {!results.length && <small>{query ? 'No matches' : 'No ' + kinds[kind].label.toLowerCase() + ' yet'}</small>}
         </div>

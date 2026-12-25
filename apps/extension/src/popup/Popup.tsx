@@ -494,7 +494,7 @@ export default function Popup() {
             value={urlInput}
             onChange={(event) => handleUrlChange(event.target.value)}
             placeholder="Paste any link — video, song, post, book…"
-            className="w-full rounded-xl border border-white/10 bg-brand-ink-800 py-2 pl-8 pr-3 text-[11px] text-brand-ink-100 placeholder-brand-ink-500 focus:outline-none focus:ring-1 focus:ring-brand-berry-500"
+            className="w-full rounded-xl border border-brand-ink-400 bg-brand-ink-800 py-2 pl-8 pr-3 text-xs text-brand-ink-100 placeholder-brand-ink-300 focus:outline-none focus:ring-1 focus:ring-brand-coral-300"
           />
         </div>
         <p className="text-[10px] leading-relaxed text-brand-ink-400">
@@ -520,7 +520,7 @@ export default function Popup() {
               onError={() => setImageFailed(true)}
               className="h-full w-full object-contain"
             />
-            <span className="absolute left-2 top-2 rounded-md border border-white/20 bg-black/45 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white backdrop-blur-sm">
+            <span className="absolute left-2 top-2 rounded-md border border-white/20 bg-black/70 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-white">
               {tabPreview ? 'Screenshot' : kindLabel(customKind || preview?.kind, preview?.resourceType)}
             </span>
           </div>
@@ -659,7 +659,7 @@ export default function Popup() {
           value={tags}
           onChange={(event) => setTags(event.target.value)}
           placeholder="music, workout, inspiration"
-          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-brand-ink-100 placeholder-brand-ink-500 focus:outline-none focus:ring-1 focus:ring-brand-berry-500"
+          className="w-full rounded-xl border border-brand-ink-400 bg-white/5 px-3 py-2 text-xs text-brand-ink-100 placeholder-brand-ink-300 focus:outline-none focus:ring-1 focus:ring-brand-coral-300"
         />
       </div>
 
@@ -685,8 +685,8 @@ export default function Popup() {
         disabled={capturing || loading || Boolean(savedResource || preview?.duplicate)}
         className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-lg transition-all ${
           savedResource
-            ? 'bg-brand-sage-600 text-white'
-            : 'bg-brand-berry-600 text-white shadow-brand-berry-600/30 hover:bg-brand-berry-500'
+            ? 'bg-brand-sage-700 text-white'
+            : 'bg-brand-berry-700 text-white shadow-brand-berry-600/30 enabled:hover:bg-brand-berry-800 disabled:bg-brand-ink-700 disabled:text-brand-ink-200'
         }`}>
         {savedResource ? (
           <>

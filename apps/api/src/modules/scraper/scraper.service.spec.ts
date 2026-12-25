@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import axios from 'axios';
+import { Readable } from 'node:stream';
 import {
   ScraperService,
   extractIsbn,
@@ -210,6 +211,114 @@ describe('ScraperService', () => {
     expect(result.author).toBe('RustConf');
     expect(result.thumbnailUrl).toContain('dQw4w9WgXcQ');
     expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the canonical watch page for YouTube embeds and keeps the saved URL', async () => {
+    const url = 'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE?start=20';
+    const watch = 'https://www.youtube.com/watch?v=M7lc1UVf-VE';
+    mockedAxios.get.mockRejectedValueOnce(new Error('oEmbed unavailable'))
+      .mockResolvedValueOnce({ data: '<meta property="og:title" content="Player API walkthrough">' });
+
+    expect(await scraperService.scrapeUrl(url)).toMatchObject({
+      url, title: 'Player API walkthrough', source: 'youtube',
+      thumbnailUrl: 'https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg',
+    });
+    expect(mockedAxios.get).toHaveBeenNthCalledWith(1,
+      `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watch)}`, expect.anything());
+    expect(mockedAxios.get).toHaveBeenNthCalledWith(2, watch, expect.anything());
+  });
+
+  it('resolves TikTok share links and uses public artwork when oEmbed only supplies a player', async () => {
+    const url = 'https://vm.tiktok.com/share-id/';
+    const post = 'https://www.tiktok.com/@creator/video/1234567890123456789';
+    mockedAxios.get.mockResolvedValueOnce({
+      request: { res: { responseUrl: `${post}?share_app_id=123` } },
+      data: '<meta property="og:image" content="https://cdn.example.com/tiktok-cover.jpg">',
+    }).mockResolvedValueOnce({ data: { type: 'video', html: '<iframe></iframe>' } });
+
+    expect(await scraperService.scrapeUrl(url)).toMatchObject({
+      url, title: 'TikTok by @creator', thumbnailUrl: 'https://cdn.example.com/tiktok-cover.jpg',
+      source: 'tiktok', resourceType: 'video',
+    });
+    expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+    expect(mockedAxios.get).toHaveBeenLastCalledWith(`https://www.tiktok.com/oembed?url=${encodeURIComponent(post)}`, expect.anything());
+  });
+
+  it('uses the matching TikTok post data when the public page has no Open Graph preview', async () => {
+    const url = 'https://www.tiktok.com/@creator/video/1234567890123456789';
+    mockedAxios.get.mockResolvedValueOnce({ data: { type: 'video', html: '<iframe></iframe>' } })
+      .mockResolvedValueOnce({ data: `<title>TikTok - Make Your Day</title>
+        <script type="application/json" id="__UNIVERSAL_DATA_FOR_REHYDRATION__">
+          {"__DEFAULT_SCOPE__":{"webapp.video-detail":{"statusCode":0,"itemInfo":{"itemStruct":{
+            "id":"1234567890123456789","desc":"A garden tour","author":{"nickname":"Jo"},
+            "video":{"cover":"https://cdn.example.com/garden.jpg","duration":72}
+          }}}}}
+        </script>` });
+
+    expect(await scraperService.scrapeUrl(url)).toMatchObject({
+      url, title: 'A garden tour', author: 'Jo', thumbnailUrl: 'https://cdn.example.com/garden.jpg',
+      source: 'tiktok', durationMinutes: 1,
+    });
+  });
+
+  it('uses the public Instagram reel page directly when it supplies preview fields', async () => {
+    const url = 'https://www.instagram.com/reel/ReelId/?igsh=share-token';
+    mockedAxios.get.mockResolvedValueOnce({ data: `
+      <meta property="og:title" content="A reel about plants">
+      <meta property="og:image" content="https://cdn.example.com/garden.jpg">` });
+
+    expect(await scraperService.scrapeUrl(url)).toMatchObject({
+      url, title: 'A reel about plants', thumbnailUrl: 'https://cdn.example.com/garden.jpg',
+      resourceType: 'video', source: 'instagram',
+    });
+    expect(mockedAxios.get).toHaveBeenCalledExactlyOnceWith('https://www.instagram.com/reel/ReelId/', expect.anything());
+  });
+
+  it('recovers Instagram embed artwork when the public page redirects to login', async () => {
+    const url = 'https://www.instagram.com/p/PostId/';
+    mockedAxios.get.mockResolvedValueOnce({
+      request: { res: { responseUrl: 'https://www.instagram.com/accounts/login/' } },
+      data: '<title>Login • Instagram</title><meta property="og:image" content="https://cdn.example.com/login.jpg">',
+    }).mockResolvedValueOnce({ data: `<script>window.media = {
+      "owner":{"username":"creator"},"caption":"Summer garden","display_url":"https://cdn.example.com/garden.jpg"
+    };</script>` });
+
+    expect(await scraperService.scrapeUrl(url)).toMatchObject({
+      url, title: 'Instagram post by @creator', description: 'Summer garden',
+      thumbnailUrl: 'https://cdn.example.com/garden.jpg', source: 'instagram',
+    });
+  });
+
+  it('retains the preview head from an article whose response exceeds the HTML read limit', async () => {
+    const url = 'https://medium.com/@writer/article-id';
+    const body = Readable.from([
+      Buffer.from('<meta property="og:title" content="Public article"><meta property="og:image" content="https://cdn.example.com/cover.webp"><body>'),
+      Buffer.alloc(2_100_000, ' '),
+    ]);
+    mockedAxios.get.mockResolvedValueOnce({ data: body, headers: { 'content-type': 'text/html' } });
+
+    expect(await scraperService.scrapeUrl(url)).toMatchObject({
+      url, title: 'Public article', thumbnailUrl: 'https://cdn.example.com/cover.webp', source: 'opengraph',
+    });
+    expect(body.destroyed).toBe(true);
+  });
+
+  it('previews an exact Medium article through the public author feed when page access is denied', async () => {
+    const url = 'https://medium.com/%40writer/new-article-31aa42f3f8a3?source=share';
+    mockedAxios.get.mockResolvedValueOnce({ status: 403, data: '<title>Just a moment...</title>' })
+      .mockResolvedValueOnce({ status: 200, data: `<rss><channel>
+        <item><title>Different article</title><guid>https://medium.com/p/0123456789ab</guid></item>
+        <item><title>Garden notes</title><guid>https://medium.com/p/31aa42f3f8a3</guid>
+        <dc:creator>Jo</dc:creator><content:encoded><![CDATA[
+          <figure><img src="https://cdn.example.com/cover.webp"></figure><p>Notes from a garden.</p>
+        ]]></content:encoded></item>
+      </channel></rss>` });
+
+    expect(await scraperService.scrapeUrl(url)).toMatchObject({
+      url, title: 'Garden notes', description: 'Notes from a garden.', author: 'Jo',
+      thumbnailUrl: 'https://cdn.example.com/cover.webp', source: 'medium',
+    });
+    expect(mockedAxios.get).toHaveBeenLastCalledWith('https://medium.com/feed/@writer', expect.anything());
   });
 
   it('uses the YouTube Data API when a key is configured', async () => {

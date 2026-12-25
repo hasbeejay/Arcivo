@@ -13,6 +13,7 @@ export type ScrapedSource =
   | 'tiktok'
   | 'instagram'
   | 'twitter'
+  | 'medium'
   | 'github'
   | 'oembed'
   | 'page'
@@ -94,18 +95,22 @@ export function extractYouTubeId(url: string): string | null {
   try {
     const parsed = new URL(url);
     const host = parsed.hostname.toLowerCase();
-    if (host === 'youtu.be' || host.endsWith('.youtu.be')) {
+    if (matchesDomain(host, 'youtu.be')) {
       const id = parsed.pathname.split('/').filter(Boolean)[0];
       return id && /^[0-9A-Za-z_-]{11}$/.test(id) ? id : null;
     }
-    if (!host.includes('youtube.com') && !host.includes('youtube-nocookie.com')) return null;
+    if (!matchesDomain(host, 'youtube.com') && !matchesDomain(host, 'youtube-nocookie.com')) return null;
     const v = parsed.searchParams.get('v');
     if (v && /^[0-9A-Za-z_-]{11}$/.test(v)) return v;
-    const match = parsed.pathname.match(/\/(?:shorts|embed|live|v)\/([0-9A-Za-z_-]{11})/);
+    const match = parsed.pathname.match(/^\/(?:shorts|embed|live|v)\/([0-9A-Za-z_-]{11})(?:\/|$)/);
     return match ? match[1] : null;
   } catch {
     return null;
   }
+}
+
+export function matchesDomain(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
 }
 
 /** Best-effort resource type classification from a URL alone. */
@@ -123,7 +128,7 @@ export function inferResourceTypeFromUrl(url: string): ScrapedResourceType {
     if (host === 'music.apple.com' || (host.includes('apple.com') && path.includes('/music/'))) {
       return 'music';
     }
-    if (host.includes('youtube.com') || host.includes('youtu.be') || host.includes('vimeo.com')) {
+    if (['youtube.com', 'youtube-nocookie.com', 'youtu.be', 'vimeo.com'].some(domain => matchesDomain(host, domain))) {
       return 'video';
     }
     if (host.includes('tiktok.com') || host.includes('twitch.tv')) return 'video';
@@ -151,9 +156,10 @@ export function inferResourceTypeFromUrl(url: string): ScrapedResourceType {
 export function isKnownRichProvider(url: string): boolean {
   try {
     const host = new URL(url).hostname.toLowerCase();
-    return /(youtube\.com|youtu\.be|spotify\.com|soundcloud\.com|vimeo\.com|tiktok\.com|instagram\.com|twitter\.com|x\.com|github\.com|gitlab\.com|openlibrary\.org|goodreads\.com|books\.google\.)/.test(
-      host,
-    );
+    return ['youtube.com', 'youtube-nocookie.com', 'youtu.be', 'spotify.com', 'soundcloud.com',
+      'vimeo.com', 'tiktok.com', 'instagram.com', 'twitter.com', 'x.com', 'github.com',
+      'gitlab.com', 'openlibrary.org', 'goodreads.com'].some(domain => matchesDomain(host, domain))
+      || /^books\.google\.[a-z.]+$/.test(host);
   } catch {
     return false;
   }
@@ -209,6 +215,7 @@ export function titleFromUrl(url: string): string {
 
 const SITE_LABELS: Record<string, string> = {
   'youtube.com': 'YouTube',
+  'youtube-nocookie.com': 'YouTube',
   'youtu.be': 'YouTube',
   'spotify.com': 'Spotify',
   'soundcloud.com': 'SoundCloud',

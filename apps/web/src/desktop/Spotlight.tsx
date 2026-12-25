@@ -1,6 +1,8 @@
+import { SymbolIcon } from './SymbolIcon';
 import type { WorkspaceNote } from '../lib/notes';
 import type { WorkspaceCollection } from '../data/workspace';
-import { AppIcon, type IconName } from './AppIcon';
+import type { IconName } from './AppIcon';
+import { workspaceShortcuts } from './shortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -48,6 +50,7 @@ interface SpotlightResult {
   app?: IconName;
   icon: LucideIcon;
   gradient?: string;
+  folderId?: string;
   iconColor?: string;
   shortcut?: string;
   run: () => void;
@@ -103,7 +106,6 @@ export function Spotlight({
         label: 'All Saves',
         hint: 'Open every saved resource',
         icon: Layers,
-        gradient: 'from-brand-teal-700 to-brand-ink-700',
         run: () => close(() => onNavigate({ type: 'smart', id: 'all' })),
       },
       {
@@ -113,7 +115,6 @@ export function Spotlight({
         label: 'Liked',
         hint: 'Your favorite saves',
         icon: Star,
-        gradient: 'from-brand-coral-400 to-brand-berry-600',
         run: () => close(() => onNavigate({ type: 'smart', id: 'liked' })),
       },
       {
@@ -123,7 +124,6 @@ export function Spotlight({
         label: 'Notes',
         hint: 'Open your notebook',
         icon: StickyNote,
-        gradient: 'from-brand-cream-300 to-brand-caramel-600',
         run: () => close(onNotes),
       },
       {
@@ -133,7 +133,6 @@ export function Spotlight({
         label: 'FRIDAY',
         hint: 'Chat or summarize a save, note or folder',
         icon: Sparkles,
-        gradient: 'from-violet-400 to-indigo-600',
         run: () => close(onFriday),
       },
       {
@@ -143,8 +142,7 @@ export function Spotlight({
         label: 'New Save',
         hint: 'Archive a link',
         icon: Plus,
-        gradient: 'from-brand-berry-600 to-brand-coral-500',
-        shortcut: '⌘N',
+        shortcut: workspaceShortcuts.newSave.label,
         run: () => close(onNewSave),
       },
       {
@@ -154,7 +152,6 @@ export function Spotlight({
         label: 'Settings',
         hint: 'Account, appearance and sync',
         icon: Settings,
-        gradient: 'from-brand-mist-400 to-brand-ink-700',
         run: () => close(onSettings),
       },
       {
@@ -163,7 +160,6 @@ export function Spotlight({
         label: isDark ? 'Switch to light mode' : 'Switch to dark mode',
         hint: 'Change the desktop appearance',
         icon: isDark ? Sun : Moon,
-        gradient: 'from-brand-sage-400 to-brand-teal-700',
         run: () => close(onToggleTheme),
       },
     ];
@@ -182,7 +178,7 @@ export function Spotlight({
             label: folder.name,
             hint: folder.description,
             icon: FolderIcon,
-            iconColor: folder.color,
+            folderId: folder.id, iconColor: folder.color,
             run: () => close(() => onNavigate({ type: 'folder', id: folder.id })),
           }))
       : [];
@@ -368,17 +364,7 @@ export function Spotlight({
                           className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors ${
                             active ? 'bg-app-accent/14' : 'hover:bg-app-hover/5'
                           }`}>
-                          {result.app ? <AppIcon name={result.app} size={28} /> : <span
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] ${
-                              result.gradient
-                                ? `bg-gradient-to-tr text-white ${result.gradient}`
-                                : 'border border-app-border/10 bg-app-card/60'
-                            }`}>
-                            <Icon
-                              className="h-3.5 w-3.5"
-                              style={result.iconColor ? { color: result.iconColor } : undefined}
-                            />
-                          </span>}
+                          <SymbolIcon folderId={result.folderId} icon={Icon} app={result.app} size={28} color={result.iconColor} gradient={result.gradient} />
                           <span className="min-w-0 flex-1">
                             <span className={`block truncate text-[12px] font-semibold ${active ? 'text-app-accent' : 'text-app-text'}`}>
                               {result.label}

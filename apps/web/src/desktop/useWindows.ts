@@ -35,7 +35,7 @@ function zoomBounds(): WindowBounds {
   };
 }
 
-function defaultBounds(app: DesktopApp): WindowBounds {
+function defaultBounds(app: DesktopApp, showWidgets: boolean): WindowBounds {
   const width = window.innerWidth;
   const height = window.innerHeight;
 
@@ -70,10 +70,11 @@ function defaultBounds(app: DesktopApp): WindowBounds {
     };
   }
 
-  const w = Math.min(1120, Math.max(620, width - 200));
+  const left = showWidgets ? Math.round(Math.min(280, Math.max(224, width * .20))) + 32 : 100;
+  const w = Math.min(1120, Math.max(540, width - left - (width < 1010 && showWidgets ? 16 : 100)));
   const h = Math.min(730, Math.max(420, availableHeight()));
   return {
-    x: Math.max(24, Math.round((width - w) / 2)),
+    x: Math.max(left, Math.round((width - w) / 2)),
     y: MENUBAR_HEIGHT + Math.max(22, Math.round((height - MENUBAR_HEIGHT - DOCK_HEIGHT - h) / 2)),
     width: w,
     height: h,
@@ -81,6 +82,7 @@ function defaultBounds(app: DesktopApp): WindowBounds {
 }
 
 interface UseWindowsOptions {
+  showWidgets: boolean;
   folders: WorkspaceFolder[];
   collections?: WorkspaceCollection[];
 }
@@ -104,8 +106,21 @@ export interface WindowsApi {
   refit: (mode?: 'compact' | 'desktop') => void;
 }
 
-export function useWindows({ folders, collections = [] }: UseWindowsOptions): WindowsApi {
+export function useWindows({ folders, collections = [], showWidgets }: UseWindowsOptions): WindowsApi {
   const [windows, setWindows] = useState<DesktopWindowState[]>([]);
+  const widgets = useRef(showWidgets);
+  useEffect(() => {
+    const previous = widgets.current;
+    widgets.current = showWidgets;
+    if (previous === showWidgets) return;
+    // Reflow untouched Finder windows, preserving user moves, resizes and zoom.
+    const old = defaultBounds('finder', previous);
+    const { x, width } = defaultBounds('finder', showWidgets);
+    setWindows(current => current.map(item =>
+      item.app === 'finder' && !item.maximized && item.bounds.x === old.x && item.bounds.width === old.width
+        ? { ...item, bounds: { ...item.bounds, x, width } }
+        : item));
+  }, [showWidgets]);
   const zRef = useRef(20);
   const seqRef = useRef(0);
   const foldersRef = useRef(folders);
@@ -153,7 +168,7 @@ export function useWindows({ folders, collections = [] }: UseWindowsOptions): Wi
       cascade = 0,
     ): DesktopWindowState => {
       seqRef.current += 1;
-      const bounds = defaultBounds(app);
+      const bounds = defaultBounds(app, widgets.current);
       if (cascade > 0 && app === 'finder' && window.innerWidth >= COMPACT_BREAKPOINT) {
         const step = (cascade % 6) * 26;
         bounds.x = Math.min(bounds.x + step, Math.max(8, window.innerWidth - 260));
@@ -281,7 +296,7 @@ export function useWindows({ folders, collections = [] }: UseWindowsOptions): Wi
             return {
               ...item,
               maximized: false,
-              bounds: item.restoreBounds ?? defaultBounds(item.app),
+              bounds: item.restoreBounds ?? defaultBounds(item.app, widgets.current),
               restoreBounds: undefined,
               z,
             };
@@ -329,7 +344,7 @@ export function useWindows({ folders, collections = [] }: UseWindowsOptions): Wi
             ...item,
             maximized: false,
             restoreBounds: undefined,
-            bounds: defaultBounds(item.app),
+            bounds: defaultBounds(item.app, widgets.current),
           };
         }
         if (mode === 'desktop') {
@@ -337,7 +352,7 @@ export function useWindows({ folders, collections = [] }: UseWindowsOptions): Wi
             ...item,
             maximized: false,
             restoreBounds: undefined,
-            bounds: defaultBounds(item.app),
+            bounds: defaultBounds(item.app, widgets.current),
           };
         }
         if (item.maximized) return { ...item, bounds: zoomBounds() };

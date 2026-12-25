@@ -1,159 +1,123 @@
+import { Bookmark } from 'lucide-react';
 import { useId } from 'react';
 
-const colors = {
-  finder: ['#89e3d1', '#207a83'],
-  friday: ['#998aff', '#322483'],
-  notes: ['#ffde87', '#ec842e'],
-  settings: ['#c3d2dc', '#536377'],
-  'new-save': ['#ff987e', '#cd204e'],
-  spotlight: ['#8398ee', '#34345f'],
-  liked: ['#fc9c9a', '#bd2853'],
-  recent: ['#aecf99', '#37847c'],
+const palettes = {
+  finder: ['#d13348', '#ff847c'],
+  watchlist: ['#914cff', '#3044ed'],
+  friday: ['#343264', '#090b22'],
+  notes: ['#fff', '#f4f3ef'],
+  settings: ['#e6e9ee', '#929da9'],
+  'new-save': ['#63ed99', '#06af52'],
+  spotlight: ['#67d8ff', '#1458ee'],
+  liked: ['#42e791', '#009d57'],
+  recent: ['#343640', '#09090b'],
 };
-export type IconName = keyof typeof colors;
 
-// Shared 64-unit artwork keeps the silhouettes consistent from title bar to dock.
-export function AppIcon({
-  name,
-  size = 48,
-  className = '',
-}: {
+export type IconName = keyof typeof palettes;
+
+// Continuous corners keep the silhouette consistent from the menu bar to the dock.
+const tile = 'M32 1C46 1 53 1 58 6S63 18 63 32 63 53 58 58 46 63 32 63 11 63 6 58 1 46 1 32 1 11 6 6 18 1 32 1Z';
+
+export function AppIcon({ name, size = 48, className = '' }: {
   name: IconName;
   size?: number;
   className?: string;
 }) {
   const id = useId().replace(/:/g, '');
-  const [light, dark] = colors[name];
-  const paper = `url(#${id}paper)`;
+  const [top, bottom] = palettes[name];
+  const paint = (key: string) => `url(#${id}-${key})`;
+
   return (
-    <svg
-      aria-hidden="true"
-      width={size}
-      height={size}
-      viewBox="0 0 64 64"
-      className={`shrink-0 ${className}`}>
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true"
+      className={`shrink-0 ${className}`} strokeLinecap="round" strokeLinejoin="round">
       <defs>
-        <linearGradient id={id} x2=".3" y2="1">
-          <stop stopColor={light} />
-          <stop offset="1" stopColor={dark} />
+        <linearGradient id={id + '-base'} x2={name === 'finder' ? 1 : 0} y1={name === 'finder' ? 1 : 0} y2={name === 'finder' ? 0 : 1}>
+          <stop stopColor={top} />
+          {name === 'finder' && <stop offset=".5" stopColor="#e84a5f" />}
+          <stop offset="1" stopColor={bottom} />
         </linearGradient>
-        <linearGradient id={id + 'paper'} x2="0" y2="1">
-          <stop stopColor="white" />
-          <stop offset="1" stopColor="#ffeeda" />
+        <linearGradient id={id + '-edge'} x2="0" y2="1">
+          <stop stopColor="#fff" stopOpacity=".65" />
+          <stop offset=".5" stopColor="#fff" stopOpacity=".15" />
+          <stop offset="1" stopOpacity=".12" />
         </linearGradient>
+        <clipPath id={id + '-clip'}><path d={tile} /></clipPath>
       </defs>
-      <rect
-        x="1"
-        y="1"
-        width="62"
-        height="62"
-        rx="16"
-        fill={`url(#${id})`}
-        stroke={dark}
-        strokeWidth="1.5"
-      />
-      <rect x="2" y="2" width="60" height="60" rx="15" fill="none" stroke="#fff" strokeOpacity=".35" />
-      <g strokeLinecap="round" strokeLinejoin="round">
+      <g clipPath={paint('clip')}>
+        <path d={tile} fill={paint('base')} />
         {name === 'finder' && (
-          <>
-            <path
-              fill="#165a66"
-              d="M9 48V19Q9 15 13 15H25L31 21H51Q55 21 55 25V48Q55 52 51 52H13Q9 52 9 48"
-            />
-            <rect
-              x="15"
-              y="20"
-              width="33"
-              height="24"
-              rx="3"
-              fill="#ffac88"
-              transform="rotate(-9 32 32)"
-            />
-            <rect x="15" y="23" width="35" height="22" rx="3" fill={paper} transform="rotate(5 32 32)" />
-            <path
-              d="M7 33Q7 29 11 29H53Q57 29 57 33L54 48Q53 51 50 51H14Q11 51 10 48Z"
-              fill="#aff5e7"
-              stroke="#e5fff6"
-            />
-            <rect x="25" y="35" width="14" height="4" rx="2" fill="#338687" />
-          </>
+          <Bookmark x={12} y={12} size={40} color="white" strokeWidth={2.3} />
         )}
-        {name === 'friday' && (
+        {name === 'watchlist' && (
           <>
-            <path fill="#371e91" opacity=".45" d="M19 50a12 12 0 0 1-2-24 16 16 0 0 1 31 2 11 11 0 0 1-2 22H28l-9 6z"/>
-            <path fill="#effaff" d="M19 47a12 12 0 0 1-2-24 16 16 0 0 1 31 2 11 11 0 0 1-2 22H28l-9 6z"/>
-            <path fill="#6947dd" d="M32 15Q34 29 47 31Q34 33 32 46Q30 33 17 31Q30 29 32 15"/>
-            <path fill="#a1fff9" d="M48 6Q49 13 56 14Q49 15 48 22Q47 15 40 14Q47 13 48 6"/>
+            <path d="M0 0H64V21L0 43Z" fill="#e98aff" opacity=".32" />
+            <rect x="9" y="15" width="46" height="32" rx="8" fill="#21106d" fillOpacity=".45" stroke="white" strokeWidth="3.5" />
+            <path fill="white" d="M27 23Q25 22 25 25V37Q25 40 27 39L40 32Q42 31 40 30Z" />
+            <path d="M24 54H40" stroke="#c9edff" strokeWidth="3.5" />
           </>
         )}
         {name === 'notes' && (
           <>
-            <rect x="11" y="13" width="42" height="43" rx="6" fill="#a85b23" />
-            <path d="M11 17Q11 12 16 12H48Q53 12 53 17V41L41 53H16Q11 53 11 48Z" fill={paper} />
-            <path d="M41 53V45Q41 41 45 41H53" fill="#ffca72" />
-            {[20, 32, 44].map((x) => (
-              <path key={x} d={`M${x} 9v8`} stroke="#674a38" strokeWidth="4" />
-            ))}
-            <path d="M19 26H45M19 34H39M19 42H31" stroke="#d29d55" strokeWidth="3" />
-            <path d="M42 12H49V32L45.5 28L42 32Z" fill="#ed535c" />
+            <linearGradient id={id + '-gold'} x2="0" y2="1">
+              <stop stopColor="#ffe578" />
+              <stop offset="1" stopColor="#ffb600" />
+            </linearGradient>
+            <path fill={paint('gold')} d="M0 0H64V19H0Z" />
+            <path stroke="#d6d5d2" strokeWidth="1.4" d="M0 31H64M0 42H64M0 53H64" />
+            <path stroke="#bb913a" strokeDasharray="2 3" d="M0 23H64" />
           </>
         )}
-        {name === 'new-save' && (
+        {name === 'friday' && (
           <>
-            <path d="M15 50V16Q15 11 20 11H39Q44 11 44 16V50L29.5 40Z" fill={paper} />
-            <circle cx="44" cy="42" r="13" fill="#942446" stroke="#ffb39d" strokeWidth="2" />
-            <path d="M38 42H50M44 36V48" stroke="white" strokeWidth="4" />
+            <radialGradient id={id + '-orb'} cx=".32" cy=".24" r=".8">
+              <stop stopColor="#78ffff" />
+              <stop offset=".36" stopColor="#0579ff" />
+              <stop offset=".72" stopColor="#853eff" />
+              <stop offset="1" stopColor="#ff639f" />
+            </radialGradient>
+            <circle cx="32" cy="32" r="25" fill={paint('orb')} />
+            <path fill="#fff" fillOpacity=".32" d="M7 32Q20 8 34 32T57 32Q45 47 30 32T7 32" />
+            <path stroke="white" strokeWidth="3.5" d="M17 30v4m7-10v16m8-22v28m8-20v12m7-8v4" />
           </>
         )}
         {name === 'settings' && (
-          <>
-            <circle cx="32" cy="33" r="24" fill="#364553" />
-            {Array.from({ length: 10 }, (_, i) => (
-              <rect
-                key={i}
-                x="29"
-                y="10"
-                width="6"
-                height="9"
-                rx="1.5"
-                transform={`rotate(${i * 36} 32 32)`}
-                fill="#fff6e9"
-              />
-            ))}
-            <circle cx="32" cy="32" r="14" stroke={paper} strokeWidth="8" fill="#768a9c" />
-            <circle cx="32" cy="32" r="6" fill="#334553" stroke="#bacddb" strokeWidth="2" />
-          </>
+          <g transform="translate(32 32)">
+            <circle r="26" fill="#343943" stroke="#f7f9fc" strokeWidth="1.5" />
+            <circle r="22" fill="none" stroke="#9098a3" strokeWidth="5" strokeDasharray="2 3.76" />
+            <g fill="none" stroke="#e2e6ec">
+              <circle r="13" strokeWidth="5" />
+              {Array.from({ length: 12 }, (_, i) => (
+                <path key={i} transform={`rotate(${i * 30})`} d="M0-14v-4" strokeWidth="4" />
+              ))}
+              <circle r="6" strokeWidth="2.5" />
+            </g>
+          </g>
+        )}
+        {name === 'new-save' && (
+          <path d="M32 15V49M15 32H49" stroke="white" strokeWidth="7" />
         )}
         {name === 'spotlight' && (
-          <>
-            <path d="M40 40L52 52" stroke="#ffca94" strokeWidth="8" />
-            <circle
-              cx="28"
-              cy="28"
-              r="17"
-              fill="#b4e9fa"
-              fillOpacity=".35"
-              stroke="white"
-              strokeWidth="5"
-            />
-            <path d="M26 16Q27 24 36 26Q27 27 26 36Q25 27 16 26Q25 24 26 16" fill="white" />
-          </>
+          <g stroke="white" fill="none">
+            <circle cx="28" cy="28" r="15" strokeWidth="5" />
+            <path d="M39 39L51 51" strokeWidth="7" />
+          </g>
         )}
         {name === 'liked' && (
-          <path
-            d="M32 52C23 45 10 36 10 25C10 12 25 9 32 20C39 9 54 12 54 25C54 36 41 45 32 52Z"
-            fill={paper}
-          />
+          <path fill="white" d="M32 51C27 47 10 36 10 25C10 13 24 9 32 19C40 9 54 13 54 25C54 36 37 47 32 51Z" />
         )}
         {name === 'recent' && (
           <>
-            <circle cx="32" cy="32" r="22" fill={paper} stroke="#34736a" strokeWidth="2" />
-            <path d="M32 17V32L43 38" stroke="#324c50" strokeWidth="4" fill="none" />
-            <path d="M32 32L21 41" stroke="#ed535c" strokeWidth="2" />
-            <circle cx="32" cy="32" r="3" fill="#ed535c" />
+            <circle cx="32" cy="32" r="26" fill="white" />
+            <circle cx="32" cy="32" r="22" stroke="#555864" strokeWidth="3" strokeDasharray="1 10.52" fill="none" />
+            <path d="M22 25L32 32L44 20" fill="none" stroke="#171820" strokeWidth="4" />
+            <path stroke="#ff7022" strokeWidth="2" d="M30 28L40 49" />
+            <circle cx="32" cy="32" r="2.5" fill="#ff7022" />
           </>
         )}
+        <path d={tile} fill="none" stroke={paint('edge')} strokeWidth="2" />
       </g>
     </svg>
   );
 }
+
+export { FolderGlyph } from './FolderIcons';

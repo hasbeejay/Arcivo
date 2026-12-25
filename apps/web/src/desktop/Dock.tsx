@@ -10,9 +10,8 @@ import {
   X,
 } from 'lucide-react';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useDockMotion } from './useDockMotion';
-import { GENIE_MS } from './genie';
 import { AppIcon, type IconName } from './AppIcon';
 import type { DesktopWindowState, FinderLocation } from './types';
 
@@ -25,6 +24,8 @@ interface DockAction {
 }
 interface DockProps {
   compact: boolean;
+  smallIcons: boolean;
+  magnify: boolean;
   windows: DesktopWindowState[];
   onOpenFinder: (location?: FinderLocation) => void;
   onOpenSettings: () => void;
@@ -42,6 +43,8 @@ interface DockProps {
 
 export function Dock({
   compact,
+  smallIcons,
+  magnify,
   windows,
   onOpenFinder,
   onOpenSettings,
@@ -58,21 +61,10 @@ export function Dock({
 }: DockProps) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
-  // Keep the source slot until the returning window has cleared the shelf.
-  const [slots, setSlots] = useState<string[]>([]);
-  const minimized = windows.filter((w) => w.minimized || slots.includes(w.id));
+  const minimized = windows.filter((w) => w.minimized);
   const layout = minimized.map((w) => w.id).join(',');
-  useDockMotion(dockRef, layout, compact);
-  const ids = windows
-    .filter((w) => w.minimized)
-    .map((w) => w.id)
-    .join(',');
-  useLayoutEffect(() => {
-    const current = ids ? ids.split(',') : [];
-    setSlots((previous) => [...new Set([...previous, ...current])]);
-    const timer = window.setTimeout(() => setSlots(current), GENIE_MS + 32);
-    return () => window.clearTimeout(timer);
-  }, [ids]);
+  const small = compact || smallIcons;
+  useDockMotion(dockRef, layout, small, magnify && !compact);
 
   const primary: DockAction[] = [
     {
@@ -83,18 +75,17 @@ export function Dock({
       onClick: () => onOpenFinder(),
     },
     {
+      id: 'new-save',
+      label: 'New Save',
+      icon: 'new-save',
+      onClick: onNewSave,
+    },
+    {
       id: 'notes',
       label: 'Notes',
       icon: 'notes',
       active: windows.some((w) => w.app === 'notes'),
       onClick: onOpenNotes,
-    },
-    {
-      id: 'friday',
-      label: 'FRIDAY',
-      icon: 'friday',
-      active: windows.some(w => w.app === 'friday'),
-      onClick: onOpenFriday,
     },
     {
       id: 'spotlight',
@@ -103,17 +94,18 @@ export function Dock({
       onClick: onOpenSpotlight,
     },
     {
-      id: 'new-save',
-      label: 'New Save',
-      icon: 'new-save',
-      onClick: onNewSave,
-    },
-    {
       id: 'settings',
       label: 'Settings',
       icon: 'settings',
       active: windows.some((w) => w.app === 'settings'),
       onClick: onOpenSettings,
+    },
+    {
+      id: 'friday',
+      label: 'FRIDAY',
+      icon: 'friday',
+      active: windows.some(w => w.app === 'friday'),
+      onClick: onOpenFriday,
     },
   ];
 
@@ -138,7 +130,7 @@ export function Dock({
         : selected.id === 'new-save'
           ? 'Archive a link'
           : 'Open ' + selected.label,
-      icon: FolderOpen,
+      icon: FolderOpen, app: selected.icon,
       onSelect: selected.onClick,
     });
     if (selected.id === 'finder') {
@@ -186,7 +178,7 @@ export function Dock({
           id: 'friday',
           label: 'Open with FRIDAY · ' + friday.title,
           icon: Sparkles,
-          iconColor: '#9180ed',
+          app: 'friday',
           onSelect: friday.run,
         });
       }
@@ -196,7 +188,7 @@ export function Dock({
           entries.push({
             id: w.id,
             label: (w.minimized ? 'Restore ' : 'Show ') + w.title,
-            icon: FolderOpen,
+            icon: FolderOpen, app: w.app,
             onSelect: () => onRestoreWindow(w.id),
           });
         }
@@ -226,7 +218,7 @@ export function Dock({
         aria-label="Arcivo dock"
         onScroll={() => setMenu(null)}
         className={`arcivo-dock absolute left-1/2 z-50 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 items-end rounded-[22px] ${
-          compact ? 'bottom-1.5 gap-1 px-2 pb-1 pt-2' : 'bottom-2.5 gap-2 px-3 pb-1 pt-2'
+          small ? 'bottom-1.5 gap-1 px-2 pb-1 pt-2' : 'bottom-2.5 gap-2 px-3 pb-1 pt-2'
         }`}
       >
         <div data-plate className="glass-dock absolute inset-0 rounded-[inherit]" />
@@ -237,9 +229,9 @@ export function Dock({
               key={action.id}
               action={action}
               compact={compact}
+              small={small}
               divider={!!slot && slot === minimized[0]}
               windowId={slot?.id}
-              returning={!!slot && !slot.minimized}
               menuOpen={menu?.id === action.id}
               onMenu={(element) => {
                 const bounds = element.getBoundingClientRect();
@@ -269,8 +261,8 @@ function DockDivider({ compact }: { compact: boolean }) {
 function DockButton({
   action,
   compact,
+  small,
   windowId,
-  returning,
   divider,
   menuOpen,
   onMenu,
@@ -280,26 +272,25 @@ function DockButton({
   onMenu: (element: HTMLElement) => void;
   action: DockAction;
   compact: boolean;
+  small: boolean;
   windowId?: string;
-  returning?: boolean;
 }) {
   const iconRef = useRef<HTMLButtonElement>(null);
   return (
     <>
-      {divider && <DockDivider compact={compact} />}
+      {divider && <DockDivider compact={small} />}
       <div
         onContextMenu={(event) => {
           event.preventDefault();
-          if (!returning) onMenu(iconRef.current!);
+          onMenu(iconRef.current!);
         }}
         data-dock-item
         data-window-slot={windowId}
-        className={`group relative flex shrink-0 flex-col items-center ${compact ? 'w-9' : 'w-12'}`}
+        className={`group relative flex shrink-0 flex-col items-center ${small ? 'w-9' : 'w-12'}`}
       >
         <button
           type="button"
           ref={iconRef}
-          disabled={returning}
           onClick={action.onClick}
           onKeyDown={(event) => {
             if (event.key === 'ArrowUp' || (event.shiftKey && event.key === 'F10')) {
@@ -308,12 +299,12 @@ function DockButton({
             }
           }}
           aria-label={action.label}
-          className={`dock-magnify relative flex aspect-square w-full items-center justify-center rounded-[25%] text-white active:brightness-75 disabled:opacity-0 ${windowId ? 'dock-mini' : 'dock-app'}`}
+          className={`dock-magnify relative flex aspect-square w-full items-center justify-center rounded-[25%] text-white active:brightness-75 ${windowId ? 'dock-mini' : 'dock-app'}`}
         >
           {windowId && <span className="dock-preview" aria-hidden="true" />}
           <AppIcon
             name={action.icon}
-            size={windowId ? 21 : compact ? 36 : 48}
+            size={windowId ? 21 : small ? 36 : 48}
             className={windowId ? 'absolute -bottom-0.5 -right-0.5 drop-shadow-sm' : ''}
           />
         </button>
@@ -321,7 +312,7 @@ function DockButton({
           aria-hidden="true"
           className={`mt-1 h-1 w-1 rounded-full ${action.active ? 'bg-app-text/80' : ''}`}
         />
-        {!menuOpen && !compact && !returning && (
+        {!menuOpen && !compact && (
           <span
             aria-hidden="true"
             className="dock-caption pointer-events-none absolute max-w-44 truncate rounded-lg border border-app-border/15 bg-app-panel/95 px-2.5 py-1 text-xs font-medium text-app-text opacity-0 shadow-lg group-hover:opacity-100 group-focus-within:opacity-100"

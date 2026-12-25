@@ -1,3 +1,4 @@
+import { moveToBin } from '../recycle.js';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -68,10 +69,6 @@ export class FoldersService {
   }
 
   async remove(userId: string, id: string) {
-    const existing = await this.prisma.folder.findFirst({ where: { id, userId } });
-    if (!existing) throw new NotFoundException('Folder not found');
-
-    await this.prisma.folder.delete({ where: { id } });
-    return { deleted: true, id };
+    return moveToBin(this.prisma, userId, 'folder', id);
   }
 }

@@ -40,7 +40,7 @@ export const Notifications = forwardRef<
     exists: (id: string) => boolean;
   }
 >(function Notifications({ account, open, close, badge, visit, exists }, ref) {
-  const key = 'arcivo.activity.' + account;
+  const key = 'arcivo.activity.v2.' + account;
   const instance = useId();
   const counter = useRef(0);
   const [{ quiet, list }, set] = useState(() => restore(key));

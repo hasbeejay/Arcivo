@@ -188,8 +188,8 @@ export interface ResourcePreview {
 }
 
 /** Fetch title, description, thumbnail and source details without saving. */
-export async function previewResource(url: string): Promise<ResourcePreview> {
-  const { data } = await api.post<ResourcePreview>('/resources/preview', { url });
+export async function previewResource(url: string, signal?: AbortSignal): Promise<ResourcePreview> {
+  const { data } = await api.post<ResourcePreview>('/resources/preview', { url }, { signal });
   return data;
 }
 

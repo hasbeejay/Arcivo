@@ -1,9 +1,10 @@
+import { SymbolIcon } from '../../desktop/SymbolIcon';
 import { watchLabels } from '../../data/workspace';
 import { ItemMenuButton } from '../../desktop/ItemMenu';
 import { FridayButton } from '../../desktop/Friday';
 import { ResourceCover } from './ResourceCover';
 import { memo, type KeyboardEvent } from 'react';
-import { ArrowUpRight, Folder as FolderIcon, ShieldCheck, Star, StickyNote, X } from 'lucide-react';
+import { ArrowUpRight, Folder, ShieldCheck, Heart, StickyNote, X } from 'lucide-react';
 import {
   kindMeta,
   resourceTimeLabel,
@@ -48,16 +49,16 @@ function FavoriteButton({
         ? 'text-brand-caramel-600 hover:bg-brand-caramel-400/15 dark:text-brand-cream-300'
         : 'text-app-subtle hover:bg-app-hover/10 hover:text-brand-caramel-500'
       : resource.isFavorite
-        ? 'bg-brand-cream-300/25 text-brand-cream-100'
-        : 'bg-black/20 text-white/70 hover:bg-black/30 hover:text-brand-cream-200';
+        ? 'bg-black/70 text-brand-cream-100'
+        : 'bg-black/70 text-white hover:bg-black/80 hover:text-brand-cream-200';
 
   const star =
     tone === 'plain'
       ? resource.isFavorite
-        ? 'fill-brand-caramel-500 text-brand-caramel-500 dark:fill-brand-cream-300 dark:text-brand-cream-300'
+        ? 'fill-[#008a4b] text-[#008a4b] dark:fill-[#42e791] dark:text-[#42e791]'
         : ''
       : resource.isFavorite
-        ? 'fill-brand-cream-200'
+        ? 'fill-[#42e791] text-[#42e791]'
         : '';
 
   return (
@@ -71,7 +72,7 @@ function FavoriteButton({
       aria-pressed={resource.isFavorite}
       className={`rounded-lg p-1.5 transition-colors ${tone === 'overlay' ? 'bg-black/30' : ''} ${surface} ${className}`}>
       <span className="favorite-star block">
-        <Star className={`h-3.5 w-3.5 ${star}`} />
+        <Heart className={`h-3.5 w-3.5 ${star}`} />
       </span>
     </button>
   );
@@ -104,7 +105,8 @@ export const ResourceCard = memo(function ResourceCard(
               {resource.title}
             </h4>
             {resource.watchStatus && <span className="text-[10px] text-app-accent">{watchLabels[resource.watchStatus]}</span>}
-            {resource.note && <StickyNote className="h-3 w-3 shrink-0 text-brand-caramel-500" />}
+            <SymbolIcon accent icon={meta.icon} size={15} />
+            {resource.note && <SymbolIcon icon={StickyNote} size={15} />}
           </div>
           <p className="mt-0.5 line-clamp-1 text-[11px] text-app-muted">{resource.description}</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-app-subtle">
@@ -127,7 +129,7 @@ export const ResourceCard = memo(function ResourceCard(
             )}
             {folder && (
               <span className="flex items-center gap-1">
-                <FolderIcon className="h-2.5 w-2.5" style={{ color: folder.color }} />
+                <SymbolIcon accent icon={Folder} folderId={folder.id} color={folder.color} size={15} />
                 {folder.name}
               </span>
             )}
@@ -159,7 +161,7 @@ export const ResourceCard = memo(function ResourceCard(
                 onRemove(resource.id);
               }}
               aria-label={`Remove ${resource.title} from collection`}
-              className="rounded-lg p-1.5 text-app-subtle transition-colors hover:bg-brand-berry-500/10 hover:text-brand-berry-600 dark:hover:text-brand-coral-300">
+              className="rounded-lg p-1.5 text-app-subtle transition-colors hover:bg-brand-berry-500/10 hover:text-app-danger">
               <X className="h-4 w-4" />
             </button>
           )}
@@ -188,8 +190,8 @@ export const ResourceCard = memo(function ResourceCard(
       <div className={`card-preview relative aspect-video min-h-36 shrink-0 overflow-hidden rounded-t-[15px] bg-gradient-to-tr p-3.5 ${meta.gradient}`}>
         <ResourceCover resource={resource} />
         <div className="relative flex items-start justify-between">
-          <span className="card-kind min-w-0 truncate rounded-md border border-white/20 bg-black/40 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white">
-            {meta.label}
+          <span className="inline-flex items-center gap-1 card-kind min-w-0 truncate rounded-md border border-white/20 bg-black/70 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-white">
+            <SymbolIcon accent icon={meta.icon} size={14} />{meta.label}
           </span>
           <span className="flex items-center gap-1">
             {onRemove && (
@@ -200,7 +202,7 @@ export const ResourceCard = memo(function ResourceCard(
                   onRemove(resource.id);
                 }}
                 aria-label={`Remove ${resource.title} from collection`}
-                className="rounded-lg bg-black/30 p-1.5 text-white/70 transition-colors hover:bg-black/50 hover:text-brand-cream-100">
+                className="rounded-lg bg-black/70 p-1.5 text-white transition-colors hover:bg-black/80 hover:text-brand-cream-100">
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
@@ -211,7 +213,7 @@ export const ResourceCard = memo(function ResourceCard(
         </div>
 
         <div className="absolute inset-x-3.5 bottom-3 flex items-center justify-between">
-          <span className="flex min-w-0 items-center gap-1 rounded-md border border-white/15 bg-black/45 px-1.5 py-0.5 font-mono text-[9px] text-white/90">
+          <span className="flex min-w-0 items-center gap-1 rounded-md border border-white/15 bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-white">
             {resource.faviconUrl && (
               <img
                 loading="lazy" decoding="async" src={resource.faviconUrl}
@@ -229,7 +231,7 @@ export const ResourceCard = memo(function ResourceCard(
           {resource.hasSnapshot && (
             <span
               title="Reader copy saved"
-              className="flex items-center gap-1 rounded-md border border-white/15 bg-black/25 px-1.5 py-0.5 text-[9px] text-white/90">
+              className="flex items-center gap-1 rounded-md border border-white/15 bg-black/70 px-1.5 py-0.5 text-[10px] text-white">
               <ShieldCheck className="h-2.5 w-2.5" />
               Kept
             </span>
@@ -263,7 +265,7 @@ export const ResourceCard = memo(function ResourceCard(
           <span className="flex min-w-0 items-center gap-1.5">
             {folder && (
               <>
-                <span className="h-1.5 w-1.5 shrink-0 rounded-sm" style={{ backgroundColor: folder.color }} />
+                <SymbolIcon accent icon={Folder} folderId={folder.id} color={folder.color} size={15} />
                 <span className="truncate">{folder.name}</span>
                 <span className="text-app-subtle/60">·</span>
               </>

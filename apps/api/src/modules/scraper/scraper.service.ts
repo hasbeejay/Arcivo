@@ -1,6 +1,7 @@
 import { catalogCategory, netflixId, streamingProvider } from './catalog.js';
 import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
+import type { Readable } from 'node:stream';
 import {
   buildFallbackMetadata,
   cleanText,
@@ -10,6 +11,7 @@ import {
   faviconForUrl,
   inferResourceTypeFromUrl,
   isKnownRichProvider,
+  matchesDomain,
   resolveHttpUrl,
   secondsToMinutes,
   type PageMetadataHints,
@@ -19,6 +21,7 @@ import {
 } from './metadata.utils.js';
 import {
   parseHtmlMetadata,
+  parseMediumFeed,
   parseSpotifyEmbed,
   parseTweetEmbed,
   type OEmbedPayload,
@@ -51,10 +54,16 @@ const API_HEADERS = {
   Accept: 'application/json, text/plain, */*',
 };
 
+const PUBLIC_PAGE_HEADERS = {
+  'User-Agent': 'Arcivo/0.1 (link preview)',
+  Accept: 'text/html,application/xhtml+xml,application/rss+xml,application/xml',
+};
+
 const API_TIMEOUT = 4500;
 const PAGE_TIMEOUT = 6500;
 const MAX_HTML_BYTES = 2_000_000;
 const CACHE_TTL_MS = 10 * 60 * 1000;
+const FALLBACK_TTL_MS = 60 * 1000;
 
 interface FetchOptions {
   headers?: Record<string, string>;
@@ -64,6 +73,12 @@ interface FetchOptions {
 
 interface ScrapeOptions {
   bypassCache?: boolean;
+}
+
+interface FetchedPage {
+  url: string;
+  html?: string;
+  isImage?: boolean;
 }
 
 function hostOf(url: string): string {
@@ -79,6 +94,52 @@ function finalResponseUrl(response: unknown, fallback: string): string {
   return resolveHttpUrl(request?.res?.responseUrl) ?? fallback;
 }
 
+async function readHtml(body: Readable | string): Promise<string> {
+  if (typeof body === 'string') return body.slice(0, MAX_HTML_BYTES);
+  const chunks: Buffer[] = [];
+  let remaining = MAX_HTML_BYTES;
+  for await (const chunk of body) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    const prefix = bytes.subarray(0, remaining);
+    chunks.push(prefix);
+    remaining -= prefix.length;
+    if (!remaining) break;
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function canonicalTikTok(url: string): string | undefined {
+  const { hostname, pathname } = new URL(url);
+  if (!matchesDomain(hostname, 'tiktok.com')) return undefined;
+  const post = pathname.match(/^\/@[\w.-]+\/(?:video|photo)\/\d+\/?$/)?.[0];
+  return post ? `https://www.tiktok.com${post.replace(/\/$/, '')}` : undefined;
+}
+
+function instagramPost(url: string) {
+  const { hostname, pathname } = new URL(url);
+  if (!matchesDomain(hostname, 'instagram.com')) return undefined;
+  const match = pathname.match(/^\/(?:(?!share\/)([\w.]+)\/)?(p|reels?|tv)\/([\w-]+)(?:\/|$)/);
+  if (!match) return undefined;
+  const [, author, segment, shortcode] = match;
+  const type = segment === 'reels' ? 'reel' : segment;
+  return { author, type, shortcode, url: `https://www.instagram.com/${type}/${shortcode}/` };
+}
+
+function mediumArticle(url: string) {
+  const { hostname, pathname } = new URL(url);
+  if (!matchesDomain(hostname, 'medium.com')) return undefined;
+  const segments = pathname.split('/').filter(Boolean);
+  const id = segments.at(-1)?.match(/(?:^|-)([0-9a-f]{8,12})$/i)?.[1];
+  if (!id) return undefined;
+  if (hostname !== 'medium.com' && hostname !== 'www.medium.com' && hostname !== 'link.medium.com') {
+    return { id, feed: `https://${hostname}/feed` };
+  }
+
+  const authorOrPublication = segments[0]?.replace(/^%40/i, '@');
+  if (segments.length < 2 || !/^@?[\w-]+$/.test(authorOrPublication) || authorOrPublication === 'p') return undefined;
+  return { id, feed: `https://medium.com/feed/${authorOrPublication}` };
+}
+
 @Injectable()
 export class ScraperService {
   private readonly logger = new Logger(ScraperService.name);
@@ -90,8 +151,8 @@ export class ScraperService {
       return buildFallbackMetadata(normalized);
     }
 
-    const cacheable = process.env.NODE_ENV !== 'test' && !options.bypassCache;
-    if (cacheable) {
+    const cacheable = process.env.NODE_ENV !== 'test';
+    if (cacheable && !options.bypassCache) {
       const cached = this.cache.get(normalized);
       if (cached && cached.expiresAt > Date.now()) return cached.value;
     }
@@ -117,7 +178,8 @@ export class ScraperService {
 
     if (cacheable) {
       if (this.cache.size > 500) this.cache.clear();
-      this.cache.set(normalized, { value: result, expiresAt: Date.now() + CACHE_TTL_MS });
+      const ttl = result.source === 'fallback' ? FALLBACK_TTL_MS : CACHE_TTL_MS;
+      this.cache.set(normalized, { value: result, expiresAt: Date.now() + ttl });
     }
     return result;
   }
@@ -131,12 +193,14 @@ export class ScraperService {
       return { ...page, url, siteName: 'Netflix' };
     }
     if (streamingProvider(parsed)) return this.handleUniversal(url);
-    if (host.includes('youtube.com') || host.includes('youtu.be')) return this.handleYouTube(url);
+    if (['youtube.com', 'youtube-nocookie.com', 'youtu.be'].some(domain => matchesDomain(host, domain))) {
+      return this.handleYouTube(url);
+    }
     if (host.includes('spotify.com')) return this.handleSpotify(url);
     if (host.includes('soundcloud.com')) return this.handleSoundCloud(url);
     if (host.includes('vimeo.com')) return this.handleVimeo(url);
-    if (host.includes('tiktok.com')) return this.handleTikTok(url);
-    if (host.includes('instagram.com')) return this.handleInstagram(url);
+    if (matchesDomain(host, 'tiktok.com')) return this.handleTikTok(url);
+    if (matchesDomain(host, 'instagram.com')) return this.handleInstagram(url);
     if (host === 'x.com' || host.endsWith('.x.com') || host.includes('twitter.com')) return this.handleTwitter(url);
     if (host === 'github.com' || host === 'www.github.com') return this.handleGitHub(url);
 
@@ -178,63 +242,28 @@ export class ScraperService {
     }
   }
 
-  private genericScrape(
-    url: string,
-    fallback: ScrapedMetadata,
-    sourceOverride?: ScrapedSource,
-    lockType = false,
-  ): Promise<ScrapedMetadata | null> {
-    return this.scrapeGenericHtml(url, fallback, sourceOverride, lockType);
-  }
-
-  private async scrapeGenericHtml(
-    url: string,
-    fallback: ScrapedMetadata,
-    sourceOverride?: ScrapedSource,
-    lockType = false,
-  ): Promise<ScrapedMetadata | null> {
+  private async fetchPage(url: string): Promise<FetchedPage | null> {
     try {
-      const response = await axios.get<string>(url, {
-        headers: BROWSER_HEADERS,
+      const response = await axios.get<Readable | string>(url, {
+        headers: PUBLIC_PAGE_HEADERS,
         timeout: PAGE_TIMEOUT,
+        signal: AbortSignal.timeout(PAGE_TIMEOUT),
         maxRedirects: 5,
-        maxContentLength: MAX_HTML_BYTES,
-        responseType: 'text',
+        responseType: 'stream',
+        validateStatus: status => status >= 200 && status < 500,
       });
-      if (typeof response.data !== 'string' || !response.data.trim()) return null;
       const finalUrl = finalResponseUrl(response, url);
-      if (/^image\/(jpeg|webp|avif|gif|png)\b/i.test(String(response.headers?.['content-type'] ?? ''))) {
-        return { ...fallback, thumbnailUrl: finalUrl, source: 'page' };
+      const contentType = String(response.headers?.['content-type'] ?? '');
+      if (response.status >= 400) {
+        if (typeof response.data !== 'string') response.data.destroy();
+        return { url: finalUrl };
       }
-      const original = new URL(url);
-      const provider = streamingProvider(original);
-      if (provider && /\/(?:login|signin|sign-in|signup|auth)(?:\/|$)/i.test(new URL(finalUrl).pathname)) return null;
-      const parsed = parseHtmlMetadata(response.data, finalUrl);
-      const catalog = catalogCategory(original);
-      if (catalog && (!parsed.resourceType || ['article', 'video','music'].includes(parsed.resourceType))) {
-        parsed.resourceType = catalog;
+      const isImage = /^image\/(jpeg|webp|avif|gif|png)\b/i.test(contentType);
+      if (isImage || /^(?:audio\/|video\/|application\/(?:octet-stream|pdf))/i.test(contentType)) {
+        if (typeof response.data !== 'string') response.data.destroy();
+        return { url: finalUrl, isImage };
       }
-      const inferred = inferResourceTypeFromUrl(finalUrl);
-      const resourceType: ScrapedResourceType = lockType
-        ? fallback.resourceType
-        : (parsed.resourceType ??
-          (inferred === 'general' ? 'article' : inferred));
-      const source: ScrapedSource =
-        sourceOverride ??
-        (parsed.usedOpenGraph ? 'opengraph' : parsed.usedJsonLd ? 'jsonld' : 'page');
-
-      return {
-        url,
-        title: cleanText(parsed.title ?? fallback.title, 300) || fallback.title,
-        description: cleanText(parsed.description ?? fallback.description, 1200),
-        thumbnailUrl: parsed.thumbnailUrl ?? fallback.thumbnailUrl,
-        faviconUrl: parsed.faviconUrl ?? fallback.faviconUrl ?? faviconForUrl(url),
-        siteName: provider ?? parsed.siteName ?? fallback.siteName,
-        author: parsed.author ?? fallback.author,
-        resourceType,
-        source,
-        durationMinutes: parsed.durationMinutes ?? fallback.durationMinutes,
-      };
+      return { url: finalUrl, html: await readHtml(response.data) };
     } catch (error) {
       this.logger.debug(
         `Page metadata fetch failed for ${url}: ${error instanceof Error ? error.message : 'unknown error'}`,
@@ -243,9 +272,84 @@ export class ScraperService {
     }
   }
 
+  private async genericScrape(
+    url: string,
+    fallback: ScrapedMetadata,
+    source?: ScrapedSource,
+    lockType = false,
+  ): Promise<ScrapedMetadata | null> {
+    return this.pageMetadata(await this.fetchPage(url), fallback, source, lockType);
+  }
+
+  private pageMetadata(
+    page: FetchedPage | null,
+    fallback: ScrapedMetadata,
+    source?: ScrapedSource,
+    lockType = false,
+  ): ScrapedMetadata | null {
+    if (!page) return null;
+    if (page.isImage) return { ...fallback, thumbnailUrl: page.url, source: 'page' };
+    if (!page.html?.trim()) return null;
+    const finalUrl = new URL(page.url);
+    const provider = streamingProvider(new URL(fallback.url));
+    const social = source === 'instagram' || source === 'tiktok' || source === 'youtube';
+    const gated = provider || social || matchesDomain(finalUrl.hostname, 'linkedin.com');
+    if (gated && /\/(?:login|signin|sign-in|signup|auth|authwall|checkpoint)(?:\/|$)/i.test(finalUrl.pathname)) return null;
+    if (source === 'youtube' && !matchesDomain(finalUrl.hostname, 'youtube.com') && !matchesDomain(finalUrl.hostname, 'youtu.be') && !matchesDomain(finalUrl.hostname, 'youtube-nocookie.com')) return null;
+    if (source === 'instagram' && !matchesDomain(finalUrl.hostname, 'instagram.com')) return null;
+    if (source === 'tiktok' && !matchesDomain(finalUrl.hostname, 'tiktok.com')) return null;
+
+    const parsed = parseHtmlMetadata(page.html, page.url);
+    if (/^(?:just a moment\W*|attention required!?(?: \| cloudflare)?|access denied|sign in \| linkedin|linkedin login[^|]*)$/i.test(parsed.title ?? '') && !parsed.usedJsonLd) return null;
+    const boilerplate = source === 'tiktok' ? /^tiktok(?:\s*[-|]\s*make your day)?$/i : undefined;
+    const title = parsed.title && !(social && parsed.title === fallback.siteName) && !boilerplate?.test(parsed.title)
+      ? parsed.title : undefined;
+    const description = source === 'instagram' && /create an account or log in to instagram/i.test(parsed.description ?? '')
+      ? undefined : parsed.description;
+    if (!title && !description && !parsed.thumbnailUrl) return null;
+
+    const catalog = catalogCategory(new URL(fallback.url));
+    const inferred = inferResourceTypeFromUrl(page.url);
+    const resourceType = lockType ? fallback.resourceType :
+      catalog && (!parsed.resourceType || ['article', 'video', 'music'].includes(parsed.resourceType))
+        ? catalog
+        : parsed.resourceType ?? (inferred === 'general' ? 'article' : inferred);
+    return {
+      ...fallback,
+      title: title ?? fallback.title,
+      description: description ?? fallback.description,
+      thumbnailUrl: parsed.thumbnailUrl ?? fallback.thumbnailUrl,
+      faviconUrl: parsed.faviconUrl ?? fallback.faviconUrl,
+      siteName: provider ?? parsed.siteName ?? fallback.siteName,
+      author: parsed.author ?? fallback.author,
+      resourceType,
+      source: source ?? (parsed.usedOpenGraph ? 'opengraph' : parsed.usedJsonLd ? 'jsonld' : 'page'),
+      durationMinutes: parsed.durationMinutes ?? fallback.durationMinutes,
+    };
+  }
+
   private async handleUniversal(url: string): Promise<ScrapedMetadata> {
     const fallback = buildFallbackMetadata(url);
-    return (await this.genericScrape(url, fallback)) ?? fallback;
+    const fetched = await this.fetchPage(url);
+    const page = this.pageMetadata(fetched, fallback);
+    if (page?.thumbnailUrl && page.title !== fallback.title) return page;
+
+    const article = mediumArticle(fetched?.url ?? url);
+    if (!article) return page ?? fallback;
+    const feed = await this.fetchPage(article.feed);
+    const item = feed?.html && parseMediumFeed(feed.html, article.id, fetched?.url ?? url);
+    if (!item) return page ?? fallback;
+    return {
+      ...fallback,
+      ...page,
+      title: item.title ?? page?.title ?? fallback.title,
+      description: page?.description || item.description || fallback.description,
+      thumbnailUrl: page?.thumbnailUrl ?? item.thumbnailUrl,
+      author: page?.author ?? item.author,
+      siteName: page?.siteName ?? 'Medium',
+      resourceType: 'article',
+      source: 'medium',
+    };
   }
 
   private async handleYouTube(url: string): Promise<ScrapedMetadata> {
@@ -292,8 +396,9 @@ export class ScraperService {
       }
     }
 
+    const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
     const oembed = await this.get<OEmbedPayload>(
-      `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`,
+      `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watchUrl)}`,
     );
     if (oembed?.title) {
       return {
@@ -312,7 +417,7 @@ export class ScraperService {
       };
     }
 
-    return (await this.genericScrape(url, fallback, 'youtube', true)) ?? fallback;
+    return (await this.genericScrape(watchUrl, fallback, 'youtube', true)) ?? fallback;
   }
 
   private async handleSpotify(url: string): Promise<ScrapedMetadata> {
@@ -435,107 +540,86 @@ export class ScraperService {
   }
 
   private async handleTikTok(url: string): Promise<ScrapedMetadata> {
-    const handle = url.match(/@([A-Za-z0-9._-]+)/)?.[1];
+    const direct = canonicalTikTok(url);
+    const sharedPage = direct ? null : await this.fetchPage(url);
+    const canonical = direct ?? (sharedPage ? canonicalTikTok(sharedPage.url) : undefined);
+    const handle = canonical?.match(/@([A-Za-z0-9._-]+)/)?.[1];
     const fallback = buildFallbackMetadata(url, {
       title: handle ? `TikTok by @${handle}` : 'TikTok video',
-      description: 'Short video on TikTok',
+      description: 'Post on TikTok',
       faviconUrl: 'https://www.tiktok.com/favicon.ico',
       siteName: 'TikTok',
       author: handle,
-      resourceType: 'video',
+      resourceType: canonical?.includes('/photo/') ? 'image' : 'video',
     });
-    const oembed = await this.get<OEmbedPayload>(
-      `https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`,
-    );
-    if (oembed?.title && (oembed.author_name || oembed.thumbnail_url)) {
-      return {
-        url,
-        title: cleanText(oembed.title, 300),
-        description: cleanText(`TikTok video by ${oembed.author_name ?? `@${handle ?? 'creator'}`}`, 1200),
-        thumbnailUrl: resolveHttpUrl(oembed.thumbnail_url),
-        faviconUrl: fallback.faviconUrl,
-        siteName: 'TikTok',
-        author: oembed.author_name ? cleanText(oembed.author_name, 160) : handle,
-        resourceType: 'video',
-        source: 'tiktok',
-      };
-    }
-    const page = await this.genericScrape(url, fallback, 'tiktok', true);
-    if (page && page.source !== 'fallback' && page.title !== fallback.title) return page;
-    return buildFallbackMetadata(url, { ...fallback, source: 'fallback' });
+    const oembed = canonical ? await this.get<OEmbedPayload>(
+      `https://www.tiktok.com/oembed?url=${encodeURIComponent(canonical)}`,
+    ) : null;
+    const title = cleanText(oembed?.title ?? '', 300);
+    const author = cleanText(oembed?.author_name ?? '', 160);
+    const thumbnailUrl = resolveHttpUrl(oembed?.thumbnail_url, canonical);
+    const page = title && thumbnailUrl ? null : (sharedPage
+      ? this.pageMetadata(sharedPage, fallback, 'tiktok', true)
+      : canonical ? await this.genericScrape(canonical, fallback, 'tiktok', true) : null);
+    if (!title && !author && !thumbnailUrl && !page) return fallback;
+    return {
+      ...fallback,
+      title: title || page?.title || fallback.title,
+      description: cleanText(oembed?.description ?? '', 1200) || page?.description || fallback.description,
+      author: author || page?.author || fallback.author,
+      thumbnailUrl: thumbnailUrl ?? page?.thumbnailUrl,
+      durationMinutes: page?.durationMinutes ?? secondsToMinutes(oembed?.duration),
+      source: 'tiktok',
+    };
   }
 
   private async handleInstagram(url: string): Promise<ScrapedMetadata> {
-    let pathType = 'p';
-    let shortcode: string | undefined;
-    let username: string | undefined;
-    try {
-      const parsed = new URL(url);
-      const segments = parsed.pathname.split('/').filter(Boolean);
-      const kindIndex = segments.findIndex((segment) => ['p', 'reel', 'reels', 'tv'].includes(segment));
-      if (kindIndex >= 0) {
-        if (kindIndex > 0) username = segments[kindIndex - 1];
-        pathType = segments[kindIndex] === 'reels' ? 'reel' : segments[kindIndex];
-        shortcode = segments[kindIndex + 1];
-      }
-    } catch {
-      // fall through to URL-only fallback
-    }
-    const typeLabel = pathType === 'p' ? 'post' : 'reel';
-    const resourceType: ScrapedResourceType = pathType === 'p' ? 'article' : 'video';
+    const direct = instagramPost(url);
+    const sharedPage = direct ? null : await this.fetchPage(url);
+    const post = direct ?? (sharedPage ? instagramPost(sharedPage.url) : undefined);
+    const isReel = post && post.type !== 'p';
+    const typeLabel = isReel ? 'reel' : 'post';
     const fallback = buildFallbackMetadata(url, {
-      title: username ? `Instagram ${typeLabel} by @${username}` : shortcode ? `Instagram ${typeLabel} · ${shortcode}` : 'Instagram post',
-      description: username ? `Instagram ${typeLabel} from @${username}` : 'Post on Instagram',
+      title: post?.author ? `Instagram ${typeLabel} by @${post.author}` : `Instagram ${typeLabel}`,
+      description: 'Post on Instagram',
       faviconUrl: 'https://www.instagram.com/favicon.ico',
       siteName: 'Instagram',
-      author: username,
-      resourceType,
+      author: post?.author,
+      resourceType: isReel ? 'video' : 'article',
     });
 
-    if (!shortcode) return (await this.genericScrape(url, fallback, 'instagram', true)) ?? fallback;
+    const page = sharedPage
+      ? this.pageMetadata(sharedPage, fallback, 'instagram', true)
+      : post ? await this.genericScrape(post.url, fallback, 'instagram', true) : null;
+    if (!post || (page?.thumbnailUrl && page.title !== fallback.title)) return page ?? fallback;
 
-    const embedUrl = `https://www.instagram.com/${pathType}/${shortcode}/embed/captioned/`;
-    const embedHtml = await this.get<string>(embedUrl, {
-      headers: { ...BROWSER_HEADERS, Accept: 'text/html' },
-      timeout: PAGE_TIMEOUT,
-    });
-    if (embedHtml) {
-      const parsed = parseHtmlMetadata(embedHtml, embedUrl);
-      const htmlUsername =
-        embedHtml.match(/"owner":\{"username":"([^"]+)"/)?.[1] ??
-        embedHtml.match(/"username":"([A-Za-z0-9._]+)"/)?.[1];
-      const captionMatch =
-        embedHtml.match(/"edge_media_to_caption":\{"edges":\[\{"node":\{"text":"((?:[^"\\]|\\.)*)"/)?.[1] ??
-        embedHtml.match(/"caption":"((?:[^"\\]|\\.)*)"/)?.[1];
-      const imageMatch =
-        embedHtml.match(/"display_url":"([^"]+)"/)?.[1]?.replace(/\\u0026/g, '&').replace(/\\\//g, '/');
-      const title = parsed.title && parsed.title.toLowerCase() !== 'instagram' ? parsed.title : undefined;
-      const author = htmlUsername ?? parsed.author ?? username;
-      const description = captionMatch
-        ? cleanText(
-            captionMatch
-              .replace(/\\n/g, ' ')
-              .replace(/\\"/g, '"')
-              .replace(/\\u0026/g, '&'),
-            1200,
-          )
-        : parsed.description;
-      const thumbnailUrl = resolveHttpUrl(imageMatch) ?? parsed.thumbnailUrl;
-      if (title || description || thumbnailUrl || htmlUsername) {
-        return {
-          url,
-          title: cleanText(title ?? (author ? `Instagram ${typeLabel} by @${author}` : fallback.title), 300),
-          description: cleanText(description ?? fallback.description, 1200),
-          thumbnailUrl,
-          faviconUrl: fallback.faviconUrl,
-          siteName: 'Instagram',
-          author,
-          resourceType,
-          source: 'instagram',
-        };
-      }
+    const embed = await this.fetchPage(`${post.url}embed/captioned/`);
+    if (!embed?.html || !matchesDomain(hostOf(embed.url), 'instagram.com') || /\/accounts\/login(?:\/|$)/i.test(new URL(embed.url).pathname)) {
+      return page ?? fallback;
     }
-    return fallback;
+    const parsed = this.pageMetadata(embed, fallback, 'instagram', true);
+    const htmlUsername =
+      embed.html.match(/"owner":\s*\{\s*"username":"([^"]+)"/)?.[1] ??
+      embed.html.match(/"username":"([A-Za-z0-9._]+)"/)?.[1];
+    const caption = embed.html.match(/"edge_media_to_caption":\{"edges":\[\{"node":\{"text":"((?:[^"\\]|\\.)*)"/)?.[1]
+      ?? embed.html.match(/"caption":"((?:[^"\\]|\\.)*)"/)?.[1];
+    const image = embed.html.match(/"display_url":"([^"]+)"/)?.[1]?.replace(/\\u0026/g, '&').replace(/\\\//g, '/');
+    const thumbnailUrl = page?.thumbnailUrl ?? resolveHttpUrl(image) ?? parsed?.thumbnailUrl;
+    if (!page && !parsed && !htmlUsername && !caption && !thumbnailUrl) return fallback;
+
+    const author = page?.author ?? htmlUsername ?? parsed?.author ?? post.author;
+    const titledPage = page?.title === fallback.title ? undefined : page?.title;
+    const titledEmbed = parsed?.title === fallback.title ? undefined : parsed?.title;
+    return {
+      ...fallback,
+      title: titledPage ?? titledEmbed ?? (author ? `Instagram ${typeLabel} by @${author}` : fallback.title),
+      description: (page?.description !== fallback.description ? page?.description : undefined)
+        ?? (caption ? cleanText(caption.replace(/\\n/g, ' ').replace(/\\"/g, '"').replace(/\\u0026/g, '&'), 1200) : undefined)
+        ?? parsed?.description ?? fallback.description,
+      thumbnailUrl,
+      author,
+      source: 'instagram',
+    };
   }
 
   private async handleTwitter(url: string): Promise<ScrapedMetadata> {

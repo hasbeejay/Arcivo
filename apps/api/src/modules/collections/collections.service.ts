@@ -1,3 +1,4 @@
+import { moveToBin } from '../recycle.js';
 import { matchesRules, type Rules } from './rules.js';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -171,9 +172,7 @@ export class CollectionsService {
   }
 
   async remove(userId: string, id: string) {
-    await this.assertCollection(userId, id);
-    await this.prisma.collection.delete({ where: { id } });
-    return { deleted: true, id };
+    return moveToBin(this.prisma, userId, 'collection', id);
   }
 
   async addItem(userId: string, id: string, dto: AddCollectionItemDto) {

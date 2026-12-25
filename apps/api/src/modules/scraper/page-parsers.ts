@@ -3,6 +3,7 @@ import * as cheerio from 'cheerio';
 import {
   cleanText,
   durationToMinutes,
+  matchesDomain,
   resolveHttpUrl,
   secondsToMinutes,
   type ParsedPageMetadata,
@@ -136,9 +137,8 @@ function parseJsonLdMetadata(html: string, baseUrl: string): ParsedPageMetadata 
       }
 
       const title = firstString(node.headline) ?? firstString(node.name);
-      if (!title) continue;
       const description = firstString(node.description) ?? firstString(node.abstract);
-      const image = imageFromJsonLd(node.image ?? node.thumbnailUrl, baseUrl);
+      const image = imageFromJsonLd(node.image, baseUrl) ?? imageFromJsonLd(node.thumbnailUrl, baseUrl);
       const author =
         firstString(node.author) ??
         firstString(node.creator) ??
@@ -148,8 +148,9 @@ function parseJsonLdMetadata(html: string, baseUrl: string): ParsedPageMetadata 
       const publisher = firstString(node.publisher);
       const durationMinutes = parseJsonLdDuration(node.duration);
       const resourceType = mapLdType(node['@type']);
+      if (!title && !(resourceType && image)) continue;
       const data: ParsedPageMetadata = {
-        title: cleanText(title, 300),
+        title: title ? cleanText(title, 300) : undefined,
         description: description ? cleanText(description, 1200) : undefined,
         thumbnailUrl: image,
         author: author ? cleanText(author, 160) : undefined,
@@ -175,6 +176,38 @@ function parseJsonLdMetadata(html: string, baseUrl: string): ParsedPageMetadata 
   return (best as { score: number; data: ParsedPageMetadata }).data;
 }
 
+function parseTikTokPublicPost($: cheerio.CheerioAPI, baseUrl: string): ParsedPageMetadata | null {
+  const url = new URL(baseUrl);
+  const id = url.pathname.match(/\/(?:video|photo)\/(\d+)(?:\/|$)/)?.[1];
+  if (!id || !matchesDomain(url.hostname, 'tiktok.com')) return null;
+
+  const script = $('script#__UNIVERSAL_DATA_FOR_REHYDRATION__').first().text();
+  if (!script) return null;
+  try {
+    const root = asObject(JSON.parse(script));
+    const detail = asObject(asObject(root?.__DEFAULT_SCOPE__)?.['webapp.video-detail']);
+    const item = asObject(asObject(detail?.itemInfo)?.itemStruct);
+    if (detail?.statusCode !== 0 || item?.id !== id) return null;
+
+    const video = asObject(item.video);
+    const author = asObject(item.author);
+    const images = asObject(item.imagePost)?.images;
+    const firstPhoto = Array.isArray(images) ? asObject(images[0]) : null;
+    const caption = firstString(item.desc);
+    return {
+      title: caption ? cleanText(caption, 300) : undefined,
+      description: caption ? cleanText(caption, 1200) : undefined,
+      author: firstString(author?.nickname) ?? firstString(author?.uniqueId),
+      thumbnailUrl: imageFromJsonLd(video?.cover, baseUrl)
+        ?? imageFromJsonLd(video?.originCover, baseUrl)
+        ?? imageFromJsonLd(asObject(firstPhoto?.imageURL ?? firstPhoto?.displayImage)?.urlList, baseUrl),
+      durationMinutes: parseJsonLdDuration(video?.duration),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Parse Open Graph, Twitter cards, JSON-LD and standard head tags. */
 export function parseHtmlMetadata(html: string, baseUrl: string): ParsedPageMetadata {
   const $ = cheerio.load(html);
@@ -192,6 +225,7 @@ export function parseHtmlMetadata(html: string, baseUrl: string): ParsedPageMeta
   const ogKeys = ['og:title', 'og:description', 'og:image', 'og:site_name', 'og:type'];
   const usedOpenGraph = ogKeys.some((key) => Boolean(meta(key)));
   const jsonLd = parseJsonLdMetadata(html, baseUrl);
+  const tiktok = parseTikTokPublicPost($, baseUrl);
 
   const ogType = meta('og:type')?.toLowerCase();
   const twitterCard = meta('twitter:card')?.toLowerCase();
@@ -205,21 +239,22 @@ export function parseHtmlMetadata(html: string, baseUrl: string): ParsedPageMeta
   else if (twitterCard === 'player') typeFromMeta = 'video';
 
   const title = cleanText(
-    meta('og:title', 'twitter:title') ?? firstString(jsonLd.title) ?? $('title').first().text(),
+    tiktok?.title ?? meta('og:title', 'twitter:title', 'title') ?? firstString(jsonLd.title) ?? $('title').first().text(),
     300,
   );
   const description = cleanText(
-    meta('og:description', 'twitter:description', 'description') ?? firstString(jsonLd.description) ?? '',
+    tiktok?.description ?? meta('og:description', 'twitter:description', 'description') ?? firstString(jsonLd.description) ?? '',
     1200,
   );
 
   const base = resolveHttpUrl($('base[href]').first().attr('href'), baseUrl) ?? baseUrl;
   const candidates = [
+    tiktok?.thumbnailUrl,
     ...['og:image:secure_url', 'og:image:url', 'og:image', 'twitter:image', 'twitter:image:src', 'image', 'thumbnailUrl']
       .flatMap(key => $('meta[property="' + key + '"],meta[name="' + key + '"],meta[itemprop="' + key + '"]')
         .map((_, el) => $(el).attr('content') ?? '').get()),
     jsonLd.thumbnailUrl,
-    $('link[rel="image_src"],link[itemprop="image"]').first().attr('href'),
+    $('link[rel="image_src"],link[itemprop="image"],link[itemprop="thumbnailUrl"]').first().attr('href'),
     $('video[poster]').first().attr('poster'),
   ];
   // Prefer editorial images over navigation, tracking pixels and author portraits.
@@ -251,12 +286,11 @@ export function parseHtmlMetadata(html: string, baseUrl: string): ParsedPageMeta
     120,
   );
   const author = cleanText(
-    meta('article:author', 'author', 'twitter:creator') ?? firstString(jsonLd.author) ?? '',
+    tiktok?.author ?? meta('article:author', 'author', 'twitter:creator') ?? firstString(jsonLd.author) ?? '',
     160,
   );
   const durationCandidate = meta('music:duration', 'video:duration', 'og:video:duration', 'duration');
-  const durationMinutes =
-    jsonLd.durationMinutes !== undefined ? jsonLd.durationMinutes : secondsToMinutes(durationCandidate);
+  const durationMinutes = tiktok?.durationMinutes ?? jsonLd.durationMinutes ?? secondsToMinutes(durationCandidate);
 
   const usedJsonLd = Boolean(jsonLd.usedJsonLd);
   return {
@@ -358,6 +392,28 @@ export interface OEmbedPayload {
   type?: string;
   html?: string;
   url?: string;
+}
+
+export function parseMediumFeed(xml: string, articleId: string, baseUrl: string): ParsedPageMetadata | null {
+  const $ = cheerio.load(xml, { xml: true });
+  const item = $('item').filter((_, node) => $(node).children('guid,link').toArray().some(field => {
+    const url = resolveHttpUrl($(field).text(), baseUrl);
+    const lastSegment = url && new URL(url).pathname.split('/').filter(Boolean).at(-1);
+    return lastSegment === articleId || Boolean(lastSegment && lastSegment.endsWith(`-${articleId}`));
+  })).first();
+  if (!item.length) return null;
+
+  const description = cheerio.load(item.children('description').text(), {}, false);
+  const content = cheerio.load(item.children('content\\:encoded').text(), {}, false);
+  return {
+    title: cleanText(item.children('title').text(), 300) || undefined,
+    description: cleanText(description.text().trim() || content('p').first().text(), 260) || undefined,
+    thumbnailUrl: resolveHttpUrl(item.children('media\\:thumbnail').attr('url')
+      ?? item.children('media\\:content[medium="image"]').attr('url')
+      ?? content('figure img').first().attr('src')
+      ?? description('figure img, img').first().attr('src'), baseUrl),
+    author: cleanText(item.children('dc\\:creator').text(), 160) || undefined,
+  };
 }
 
 export interface TweetEmbedInfo {

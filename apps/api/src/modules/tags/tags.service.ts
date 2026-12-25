@@ -1,3 +1,4 @@
+import { moveToBin } from '../recycle.js';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -93,13 +94,6 @@ export class TagsService {
   }
 
   async remove(userId: string, id: string) {
-    const existing = await this.prisma.tag.findFirst({
-      where: { id, userId },
-      select: { id: true },
-    });
-    if (!existing) throw new NotFoundException('Tag not found.');
-
-    await this.prisma.tag.delete({ where: { id } });
-    return { deleted: true, id };
+    return moveToBin(this.prisma, userId, 'tag', id);
   }
 }

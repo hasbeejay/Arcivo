@@ -11,15 +11,19 @@
 
   --app-bg: 247 243 236;
   --app-text: 42 54 59;
-  --app-muted: 73 85 87;
-  --app-subtle: 101 112 111;
+  --app-muted: 58 70 75;
+  --app-subtle: 67 78 82;
   --app-panel: 255 253 249;
   --app-card: 255 255 255;
   --app-border: 42 54 59;
+  --app-control-border: 110 123 125;
   --app-hover: 42 54 59;
-  --app-accent: 232 74 95;
-  --app-accent-strong: 209 51 72;
+  --app-accent: 165 42 62;
+  --app-accent-strong: 143 36 53;
   --app-accent-soft: 255 206 171;
+  --app-on-accent: 255 255 255;
+  --app-on-accent-strong: 255 255 255;
+  --app-danger: 154 35 59;
   --app-sage: 150 180 158;
   --app-cream: 255 206 171;
   --app-coral: 255 132 124;
@@ -27,8 +31,55 @@
   --app-glow-1: 214 231 217;
   --app-glow-2: 255 226 203;
   --app-glow-3: 255 214 208;
-  --app-panel-alpha: 0.76;
+  --app-panel-alpha: 0.96;
   --app-dock-alpha: 0.6;
+}
+
+.arcivo-primary {
+  background-color: rgb(var(--app-accent));
+  color: rgb(var(--app-on-accent));
+}
+
+.arcivo-primary:hover:not(:disabled) {
+  background-color: rgb(var(--app-accent-strong));
+  color: rgb(var(--app-on-accent-strong));
+}
+
+.arcivo-danger {
+  background-color: #a5223b;
+  color: white;
+}
+
+.arcivo-danger:hover:not(:disabled) {
+  background-color: #80182b;
+}
+
+:is(.arcivo-primary, .arcivo-danger, .arcivo-secondary):disabled {
+  border-color: rgb(var(--app-control-border));
+  background-color: color-mix(in srgb, rgb(var(--app-panel)) 91%, rgb(var(--app-hover)));
+  color: rgb(var(--app-muted));
+  opacity: 1;
+  filter: none;
+}
+
+:where(button, a[href], input, select, textarea, [role='button']):focus-visible {
+  outline: 2px solid rgb(var(--app-accent));
+  outline-offset: 2px;
+}
+
+.arcivo-action-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  flex: none;
+  border-radius: 6px;
+  background: rgb(var(--app-accent) / 0.09);
+  color: rgb(var(--app-accent));
+}
+
+.overview-stage svg.lucide[stroke-width='2'] {
+  stroke-width: 1.75;
 }
 
 .dark {
@@ -36,15 +87,19 @@
 
   --app-bg: 27 36 40;
   --app-text: 244 240 232;
-  --app-muted: 198 206 202;
-  --app-subtle: 148 160 157;
+  --app-muted: 206 215 215;
+  --app-subtle: 194 204 206;
   --app-panel: 34 45 50;
   --app-card: 42 54 59;
   --app-border: 255 255 255;
+  --app-control-border: 123 142 148;
   --app-hover: 255 255 255;
-  --app-accent: 255 132 124;
-  --app-accent-strong: 232 74 95;
+  --app-accent: 255 172 164;
+  --app-accent-strong: 255 184 177;
   --app-accent-soft: 76 55 54;
+  --app-on-accent: 0 0 0;
+  --app-on-accent-strong: 0 0 0;
+  --app-danger: 255 176 188;
   --app-sage: 150 180 158;
   --app-cream: 255 206 171;
   --app-coral: 255 132 124;
@@ -52,7 +107,7 @@
   --app-glow-1: 52 74 62;
   --app-glow-2: 92 58 46;
   --app-glow-3: 84 42 46;
-  --app-panel-alpha: 0.72;
+  --app-panel-alpha: 0.96;
   --app-dock-alpha: 0.58;
 }
 
@@ -77,12 +132,11 @@
     background-attachment: fixed;
     color: rgb(var(--app-text));
     min-height: 100vh;
-    transition: background-color 480ms ease, color 480ms ease;
   }
 
   ::selection {
     background: rgb(var(--app-accent) / 0.24);
-    color: rgb(var(--app-ink));
+    color: rgb(var(--app-text));
   }
 }
 
@@ -92,7 +146,6 @@
   backdrop-filter: blur(20px) saturate(150%);
   -webkit-backdrop-filter: blur(20px) saturate(150%);
   border: 1px solid rgb(var(--app-border) / 0.1);
-  transition: background-color 480ms ease, border-color 480ms ease;
 }
 
 .glass-dock {
@@ -147,17 +200,6 @@
     repeating-linear-gradient(rgb(var(--app-hover) / 0.1) 0 2px, transparent 2px 6px),
     rgb(var(--app-panel));
 }
-.desktop-window[data-genie] {
-  transform-origin: 0 0;
-  /* The dock animation writes its own transform on each frame. */
-  transition: none !important;
-  pointer-events: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  background: rgb(var(--app-panel) / 0.98);
-  box-shadow: none;
-  z-index: 2147483647 !important;
-}
 
 ::-webkit-scrollbar {
   width: 10px;
@@ -200,24 +242,36 @@
  * ---------------------------------------------------------------- */
 
 .text-gradient {
-  background-image: linear-gradient(102deg, #e84a5f 0%, #ff847c 40%, #f0b487 70%, #96b49e 100%);
+  background-image: linear-gradient(102deg, #a52a3e, #a23b39 40%, #7c5036 70%, #416158);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .text-gradient-warm {
-  background-image: linear-gradient(100deg, #d13348 0%, #e84a5f 35%, #ff847c 70%, #ffceab 100%);
+  background-image: linear-gradient(100deg, #9a2b40, #a53346 35%, #a23b39 70%, #7c5036);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .text-gradient-cool {
-  background-image: linear-gradient(100deg, #2a363b 0%, #4f6b58 45%, #96b49e 100%);
+  background-image: linear-gradient(100deg, #2a363b, #4f6b58 45%, #416158);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+
+.dark .text-gradient {
+  background-image: linear-gradient(102deg, #ff9eab, #ffb4ad 40%, #ffd8b7 70%, #cde0d2);
+}
+
+.dark .text-gradient-warm {
+  background-image: linear-gradient(100deg, #ff9eab, #ffb4ad 35%, #ffc0a5 70%, #ffd8b7);
+}
+
+.dark .text-gradient-cool {
+  background-image: linear-gradient(100deg, #c8ddde, #afcbb7 45%, #cde0d2);
 }
 
 .bg-grid {
@@ -398,13 +452,16 @@
  * Desktop OS shell
  * ---------------------------------------------------------------- */
 
+.desktop-wallpaper-layer {
+  contain: layout paint;
+}
+
 .desktop-wallpaper {
   background:
     radial-gradient(1100px 760px at 12% 4%, rgb(150 180 158 / 0.55), transparent 62%),
     radial-gradient(980px 720px at 94% 10%, rgb(255 206 171 / 0.62), transparent 60%),
     radial-gradient(1120px 840px at 48% 112%, rgb(255 132 124 / 0.4), transparent 64%),
     linear-gradient(158deg, #f9f4eb 0%, #f2ece1 54%, #eee5d6 100%);
-  transition: background 480ms ease;
 }
 
 .dark .desktop-wallpaper {
@@ -495,11 +552,24 @@
     linear-gradient(158deg, #1b1f21 0%, #22272a 56%, #191d1f 100%);
 }
 
-/* The drifting blobs belong to the aurora wallpaper only. */
-.desktop-wallpaper:not([data-wallpaper='aurora']) .desktop-orb {
-  display: none;
+.desktop-wallpaper[data-wallpaper='custom'] {
+  background-size: var(--wallpaper-fit, cover);
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
+.desktop-wallpaper-outgoing {
+  animation: wallpaper-fade 240ms ease-out both;
+}
+
+@keyframes wallpaper-fade {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktop-wallpaper-outgoing { visibility: hidden; }
+}
 
 .desktop-orb {
   position: absolute;
@@ -559,9 +629,8 @@
 /* Window chrome -------------------------------------------------- */
 
 .desktop-window {
-  background: rgb(var(--app-panel) / 0.9);
-  backdrop-filter: blur(26px) saturate(155%);
-  -webkit-backdrop-filter: blur(26px) saturate(155%);
+  --window-fade: 180ms;
+  background: rgb(var(--app-panel));
   border: 1px solid rgb(var(--app-border) / 0.13);
   box-shadow:
     0 34px 90px -26px rgb(42 54 59 / 0.5),
@@ -569,25 +638,36 @@
     0 0 0 1px rgb(255 255 255 / 0.16) inset;
   transition:
     transform var(--overview-time, 60ms) var(--overview-curve, ease-out),
-    /* Resume wallpaper sampling only after the window has stopped moving. */
-    backdrop-filter 0s var(--overview-time, 60ms),
+    opacity var(--window-fade) ease-out,
+    visibility var(--window-fade),
     box-shadow 260ms ease,
     border-color 260ms ease,
-    background-color 480ms ease,
     left 220ms cubic-bezier(0.16, 1, 0.3, 1),
     top 220ms cubic-bezier(0.16, 1, 0.3, 1),
     width 220ms cubic-bezier(0.16, 1, 0.3, 1),
     height 220ms cubic-bezier(0.16, 1, 0.3, 1);
   contain: layout paint;
   /* Promote the window once instead of re-rasterising its content on every drag frame. */
-  will-change: transform;
+  will-change: transform, opacity;
   backface-visibility: hidden;
   transform: translateZ(0);
   transform-origin: top left;
 }
 
+.desktop-window[data-app='settings'] {
+  /* Focus should scroll the settings pane, never the frame and title bar. */
+  overflow: clip;
+  container-type: inline-size;
+}
+
+@container (max-width: 510px) {
+  .arcivo-settings-layout { flex-direction: column; }
+  .arcivo-settings-nav { display: flex; width: auto; gap: 0.25rem; overflow-x: auto; border-right: 0; border-bottom-width: 1px; padding: 0.375rem 0.5rem; }
+  .arcivo-settings-brand { display: none; }
+  .arcivo-settings-tab { width: auto; flex: none; }
+}
+
 .dark .desktop-window {
-  background: rgb(var(--app-panel) / 0.9);
   border-color: rgb(255 255 255 / 0.1);
   box-shadow:
     0 40px 100px -22px rgb(0 0 0 / 0.75),
@@ -595,13 +675,24 @@
     0 0 0 1px rgb(255 255 255 / 0.07) inset;
 }
 
-/* Avoid re-sampling the wallpaper and reflowing the grid on every zoom frame. */
+/* Finder resizes immediately so its grid does not reflow throughout a zoom. */
 .desktop-window[data-app="finder"] {
-  background: rgb(var(--app-panel));
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  transition: transform var(--overview-time, 60ms) var(--overview-curve, ease-out);
+  transition:
+    transform var(--overview-time, 60ms) var(--overview-curve, ease-out),
+    opacity var(--window-fade) ease-out,
+    visibility var(--window-fade);
 }
+
+.overview-stage:not([data-overview]) .desktop-window:is([data-minimized], [data-backgrounded]) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.overview-stage:not([data-overview]) .desktop-window[data-backgrounded] {
+  transition: none;
+}
+
 .desktop-window[data-app="finder"].desktop-window-busy .finder-card {
   transition: none;
   box-shadow: none;
@@ -619,13 +710,8 @@
     0 4px 14px -10px rgb(0 0 0 / 0.5);
 }
 
-.desktop-window-idle header {
-  opacity: 0.82;
-}
-
 .desktop-window header {
   background: rgb(var(--app-panel) / 0.62);
-  transition: background-color 480ms ease, opacity 220ms ease;
 }
 
 .dark .desktop-window header {
@@ -634,18 +720,12 @@
 
 .desktop-window-busy {
   transition: none;
-  /* Sampling the wallpaper behind a moving window is the single most expensive
-     part of a drag/resize. Go opaque and lighten the shadow for the gesture. */
-  background: rgb(var(--app-panel) / 0.97);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   box-shadow:
     0 18px 40px -24px rgb(42 54 59 / 0.42),
     0 4px 14px -10px rgb(42 54 59 / 0.28);
 }
 
 .dark .desktop-window-busy {
-  background: rgb(var(--app-panel) / 0.97);
   box-shadow:
     0 18px 44px -22px rgb(0 0 0 / 0.7),
     0 4px 14px -10px rgb(0 0 0 / 0.5);
@@ -695,7 +775,6 @@
   }
 
   .desktop-window,
-  .desktop-wallpaper,
   .desktop-window header {
     transition: none !important;
   }

@@ -758,4 +758,69 @@ describe('Search, filters, tags, collections and favorites (e2e)', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('restores deleted archive items with links and keeps the bin private', async () => {
+    const { id: userId } = await prisma.user.findUniqueOrThrow({ where: { username } });
+    const folder = await prisma.folder.create({ data: { userId, name: 'Recover me' } });
+    const tag = await prisma.tag.create({ data: { userId, name: 'recoverable' } });
+    const collection = await prisma.collection.create({ data: { userId, name: 'Recovery' } });
+    const save = await prisma.resource.create({ data: {
+      userId, title: 'Saved page', url: 'https://example.com/recover', folderId: folder.id,
+      isFavorite: true, tags: { create: { tagId: tag.id } },
+      collections: { create: { collectionId: collection.id, position: 4 } },
+    } });
+    const note = await prisma.note.create({ data: {
+      userId, title: 'Linked', contentMarkdown: 'Keep this', resourceId: save.id,
+    } });
+    const http = request(app.getHttpServer());
+    const bin = '/api/v1/recycle-bin';
+    const remove = async (route: string, id: string, title: string) => {
+      await http.delete('/api/v1/' + route + '/' + id).set(auth(token)).expect(200);
+      const { body } = await http.get(bin).set(auth(token)).expect(200);
+      const entry = body.find((item: { title: string }) => item.title === title);
+      expect(entry).not.toHaveProperty('payload');
+      return bin + '/' + entry.id;
+    };
+    for (const [route, id, title] of [
+      ['resources', save.id, save.title], ['notes', note.id, note.title],
+      ['folders', folder.id, folder.name], ['tags', tag.id, tag.name],
+      ['collections', collection.id, collection.name],
+    ]) {
+      const path = await remove(route, id, title);
+      await http.post(path + '/restore').set(auth(otherToken)).expect(404);
+      await http.delete(path).set(auth(otherToken)).expect(404);
+      await http.post(path + '/restore').set(auth(token)).expect(200);
+      await http.post(path + '/restore').set(auth(token)).expect(404);
+      const restored = await prisma.resource.findUniqueOrThrow({
+        where: { id: save.id }, include: { notes: true, tags: true, collections: true },
+      });
+      expect(restored).toMatchObject({
+        folderId: folder.id, isFavorite: true,
+        tags: [{ tagId: tag.id }], notes: [{ id: note.id, contentMarkdown: 'Keep this' }],
+        collections: [{ collectionId: collection.id, position: 4 }],
+      });
+    }
+    const savedPath = await remove('resources', save.id, save.title);
+    const duplicate = await prisma.resource.create({ data: {
+      userId, title: 'Saved again', url: save.url + '?utm_source=share',
+    } });
+    await http.post(savedPath + '/restore').set(auth(token)).expect(409);
+    await prisma.resource.delete({ where: { id: duplicate.id } });
+    await http.post(savedPath + '/restore').set(auth(token)).expect(200);
+    const path = await remove('tags', tag.id, tag.name);
+    await prisma.tag.create({ data: { userId, name: tag.name } });
+    await http.post(path + '/restore').set(auth(token)).expect(409);
+    await http.delete(path).set(auth(token)).expect(200);
+    await http.post(path + '/restore').set(auth(token)).expect(404);
+    const first = await remove('notes', note.id, note.title);
+    const second = await remove('folders', folder.id, folder.name);
+    const ids = [first, second].map(url => url.split('/').pop());
+    const later = await remove('resources', save.id, save.title);
+    await http.delete(bin).set(auth(token)).send({ ids: [] }).expect(400);
+    await http.delete(bin).set(auth(otherToken)).send({ ids }).expect(200, { count: 0 });
+    await http.delete(bin).set(auth(token)).send({ ids }).expect(200, { count: 2 });
+    await http.post(first + '/restore').set(auth(token)).expect(404);
+    await http.post(second + '/restore').set(auth(token)).expect(404);
+    await http.post(later + '/restore').set(auth(token)).expect(200);
+  }, 20000);
 });

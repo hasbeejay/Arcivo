@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Bookmark, Github, Heart } from 'lucide-react';
+import { CreatorCredit } from '../CreatorCredit';
 
 const columns = [
   {
@@ -64,9 +65,8 @@ export function WelcomeFooter() {
           <ul className="mt-4 space-y-2.5 text-[12px] text-app-muted">
             <li>Full Stack Web Development Lab</li>
             <li>BSCS 5A · Fall 2026</li>
-            <li>Haseeb Jalil · Taimur Sajid</li>
-            <li>M. Uzair · Sharuf Khan</li>
           </ul>
+          <div className="mt-4"><CreatorCredit /></div>
         </div>
       </div>
 

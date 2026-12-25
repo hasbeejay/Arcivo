@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Folder as FolderIcon } from 'lucide-react';
-import { AppIcon, type IconName } from './AppIcon';
+import { AppIcon, FolderGlyph, type IconName } from './AppIcon';
 import type { WorkspaceFolder } from '../data/workspace';
 import type { FinderLocation } from './types';
 
 interface DesktopIconsProps {
+  showWidgets: boolean;
   folders: WorkspaceFolder[];
   counts: { all: number; liked: number; recent: number; notes: number };
   folderCounts: Record<string, number>;
@@ -32,9 +32,12 @@ interface Position {
 }
 
 const POSITION_KEY = 'arcivo.desktop-positions';
+const LAYOUT_KEY = 'arcivo.desktop-layout';
 const ITEM_WIDTH = 84;
 const ITEM_HEIGHT = 88;
 const COLUMN_STEP = 92;
+
+type LayoutMode = 'default' | 'sorted' | 'custom';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), Math.max(min, max));
@@ -59,7 +62,74 @@ function readPositions(): Record<string, Position> {
   }
 }
 
+function readLayoutMode(): LayoutMode {
+  if (typeof localStorage === 'undefined') return 'default';
+  try {
+    if (localStorage.getItem(LAYOUT_KEY) === 'sorted') return 'sorted';
+  } catch {
+    // Storage may be disabled.
+  }
+  return Object.keys(readPositions()).length > 0 ? 'custom' : 'default';
+}
+
+function persistPositions(positions: Record<string, Position>) {
+  try {
+    if (Object.keys(positions).length > 0) {
+      localStorage.setItem(POSITION_KEY, JSON.stringify(positions));
+    } else {
+      localStorage.removeItem(POSITION_KEY);
+    }
+  } catch {
+    // Storage can be unavailable in private mode; keep positions in memory.
+  }
+}
+
+function persistSortedLayout(sorted: boolean) {
+  try {
+    if (sorted) localStorage.setItem(LAYOUT_KEY, 'sorted');
+    else localStorage.removeItem(LAYOUT_KEY);
+  } catch {
+    // Storage may be disabled.
+  }
+}
+
+function buildGridPositions(
+  items: DesktopItem[],
+  width: number,
+  height: number,
+  sortByName: boolean,
+): Record<string, Position> {
+  const ordered = sortByName
+    ? [...items].sort(
+        (a, b) =>
+          a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }) ||
+          a.id.localeCompare(b.id),
+      )
+    : items;
+  const maxColumns = Math.max(1, Math.floor(Math.max(0, width - 4) / COLUMN_STEP));
+  const naturalRows = Math.max(1, Math.floor(Math.max(0, height - 4) / ITEM_HEIGHT));
+  const rows =
+    ordered.length > naturalRows * maxColumns
+      ? Math.ceil(ordered.length / maxColumns)
+      : naturalRows;
+  const rowStep =
+    rows > naturalRows
+      ? Math.max(0, (height - ITEM_HEIGHT - 4) / Math.max(1, rows - 1))
+      : ITEM_HEIGHT;
+  const next: Record<string, Position> = {};
+  ordered.forEach((item, index) => {
+    const column = Math.floor(index / rows);
+    const row = index % rows;
+    next[item.id] = {
+      x: Math.max(0, width - (column + 1) * COLUMN_STEP - 4),
+      y: Math.round(row * rowStep),
+    };
+  });
+  return next;
+}
+
 export function DesktopIcons({
+  showWidgets,
   folders,
   counts,
   folderCounts,
@@ -74,8 +144,10 @@ export function DesktopIcons({
   const [selected, setSelected] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [positions, setPositions] = useState<Record<string, Position>>(readPositions);
-  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>(readLayoutMode);
+  const [size, setSize] = useState({ width: 0, height: 0, inset: 0 });
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const handledLayoutSeqRef = useRef<number | null>(null);
   const dragRef = useRef<{
     id: string;
     element: HTMLButtonElement;
@@ -154,7 +226,8 @@ export function DesktopIcons({
     const element = containerRef.current;
     if (!element) return;
     const measure = () => {
-      setSize({ width: element.clientWidth, height: element.clientHeight });
+      // Stored x coordinates are relative to the original 12px desktop margin.
+      setSize({ width: element.clientWidth, height: element.clientHeight, inset: element.offsetLeft - 12 });
     };
     measure();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
@@ -173,62 +246,52 @@ export function DesktopIcons({
   }, []);
 
   useEffect(() => {
-    if (!layoutCommand) return;
+    if (!layoutCommand || handledLayoutSeqRef.current === layoutCommand.seq) return;
+    handledLayoutSeqRef.current = layoutCommand.seq;
+    setSelected(null);
+    setPositions({});
+    persistPositions({});
     if (layoutCommand.kind === 'reset') {
-      setPositions({});
-      try {
-        localStorage.removeItem(POSITION_KEY);
-      } catch {
-        // ignore
-      }
+      setLayoutMode('default');
+      persistSortedLayout(false);
       return;
     }
-    if (layoutCommand.kind === 'sort') {
-      const rows = Math.max(1, Math.floor((size.height - 4) / ITEM_HEIGHT));
-      const sorted = [...visibleItems].sort((a, b) => a.label.localeCompare(b.label));
-      const next: Record<string, Position> = {};
-      sorted.forEach((item, index) => {
-        const column = Math.floor(index / rows);
-        const row = index % rows;
-        next[item.id] = {
-          x: Math.max(0, size.width - (column + 1) * COLUMN_STEP - 4),
-          y: row * ITEM_HEIGHT,
-        };
-      });
-      setPositions(next);
-      try {
-        localStorage.setItem(POSITION_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-    }
-  }, [layoutCommand, size.height, size.width, visibleItems]);
+    setLayoutMode('sorted');
+    persistSortedLayout(true);
+  }, [layoutCommand]);
 
-  const defaultPositions = useMemo(() => {
-    const rows = Math.max(1, Math.floor((size.height - 4) / ITEM_HEIGHT));
-    const next: Record<string, Position> = {};
-    visibleItems.forEach((item, index) => {
-      const column = Math.floor(index / rows);
-      const row = index % rows;
-      next[item.id] = {
-        x: Math.max(0, size.width - (column + 1) * COLUMN_STEP - 4),
-        y: row * ITEM_HEIGHT,
-      };
-    });
-    return next;
-  }, [size.height, size.width, visibleItems]);
+  useEffect(() => {
+    if (layoutMode === 'custom') persistPositions(positions);
+  }, [layoutMode, positions]);
+
+  const defaultPositions = useMemo(
+    () => buildGridPositions(visibleItems, size.width, size.height, false),
+    [size.height, size.width, visibleItems],
+  );
+
+  const sortedPositions = useMemo(
+    () =>
+      layoutMode === 'sorted'
+        ? buildGridPositions(visibleItems, size.width, size.height, true)
+        : {},
+    [layoutMode, size.height, size.width, visibleItems],
+  );
 
   const positionFor = useCallback(
     (item: DesktopItem, index: number): Position => {
-      const stored = positions[item.id];
-      const fallback = defaultPositions[item.id] ?? { x: 0, y: index * ITEM_HEIGHT };
-      const position = stored ?? fallback;
+      const stored = layoutMode === 'custom' ? positions[item.id] : undefined;
+      const layoutFallback =
+        (layoutMode === 'sorted' ? sortedPositions[item.id] : defaultPositions[item.id]) ??
+        defaultPositions[item.id];
+      const position = stored && stored.x >= size.inset
+        ? { x: stored.x - size.inset, y: stored.y }
+        : layoutFallback ?? { x: 0, y: index * ITEM_HEIGHT };
       return {
         x: clamp(position.x, 0, Math.max(0, size.width - ITEM_WIDTH)),
-        y: clamp(position.y, 0, Math.max(0, size.height - ITEM_WIDTH)),
+        y: clamp(position.y, 0, Math.max(0, size.height - ITEM_HEIGHT)),
       };
     },
-    [defaultPositions, positions, size.height, size.width],
+    [defaultPositions, layoutMode, positions, size.height, size.width, size.inset, sortedPositions],
   );
 
   const beginDrag = (
@@ -263,7 +326,7 @@ export function DesktopIcons({
       }
       nextPositionRef.current = {
         x: clamp(drag.originX + dx, 0, Math.max(0, size.width - ITEM_WIDTH)),
-        y: clamp(drag.originY + dy, 0, Math.max(0, size.height - ITEM_WIDTH)),
+        y: clamp(drag.originY + dy, 0, Math.max(0, size.height - ITEM_HEIGHT)),
       };
       if (!frameRef.current) {
         frameRef.current = requestAnimationFrame(() => {
@@ -297,15 +360,17 @@ export function DesktopIcons({
       drag.element.style.willChange = '';
 
       if (drag.moved && next) {
-        setPositions((current) => {
-          const updated = { ...current, [drag.id]: next };
-          try {
-            localStorage.setItem(POSITION_KEY, JSON.stringify(updated));
-          } catch {
-            // Storage can be unavailable in private mode; keep the in-memory position.
-          }
-          return updated;
-        });
+        const materialized = layoutMode === 'sorted'
+          ? Object.fromEntries(Object.entries(sortedPositions).map(([id, pos]) => [id, { ...pos, x: pos.x + size.inset }]))
+          : null;
+        setPositions((current) => ({
+          ...(materialized ?? current),
+          [drag.id]: { ...next, x: next.x + size.inset },
+        }));
+        if (layoutMode !== 'custom') {
+          setLayoutMode('custom');
+          persistSortedLayout(false);
+        }
         suppressClickRef.current = true;
         window.setTimeout(() => {
           suppressClickRef.current = false;
@@ -324,6 +389,7 @@ export function DesktopIcons({
     <div
       ref={containerRef}
       aria-label="Desktop items"
+      style={showWidgets ? { left: 'calc(var(--widget-width) + 32px)' } : undefined}
       onClick={(event) => {
         if (event.target === event.currentTarget) setSelected(null);
       }}
@@ -397,31 +463,17 @@ export function DesktopIcons({
             } focus-visible:ring-2 focus-visible:ring-app-accent/60`}>
             <span className="relative">
               {item.folderColor ? (
-                <span
-                  className="flex h-[46px] w-[46px] items-center justify-center rounded-[12px] border shadow-md transition-transform duration-200 group-hover:-translate-y-0.5"
-                  style={{
-                    backgroundColor: `${item.folderColor}2e`,
-                    borderColor: `${item.folderColor}55`,
-                  }}>
-                  <FolderIcon
-                    className="h-7 w-7 drop-shadow-sm"
-                    style={{ color: item.folderColor, fill: `${item.folderColor}4d` }}
-                    strokeWidth={1.6}
-                  />
-                </span>
+                <FolderGlyph folderId={folderMatch?.id} color={item.folderColor} size={46} className="drop-shadow-md motion-safe:transition-transform group-hover:-translate-y-0.5" />
               ) : (
                 <AppIcon name={item.icon ?? 'finder'} size={46} className="drop-shadow-md motion-safe:transition-transform group-hover:-translate-y-0.5" />
               )}
               {item.count > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 rounded-full border border-app-panel/60 bg-app-panel/90 px-1 py-px text-[8px] font-bold tabular-nums text-app-text shadow-sm">
+                <span className="absolute -right-1.5 -top-1.5 rounded-full border border-app-panel/60 bg-app-panel px-1 py-px text-[9px] font-bold tabular-nums text-app-text shadow-sm">
                   {item.count}
                 </span>
               )}
             </span>
-            <span
-              className={`line-clamp-2 max-w-[78px] rounded px-1 text-center text-[10.5px] font-semibold leading-tight text-app-text drop-shadow-[0_1px_2px_rgba(255,255,255,0.65)] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] ${
-                active ? 'bg-app-accent/20' : ''
-              }`}>
+            <span className="line-clamp-2 max-w-[84px] px-1 text-center text-[11px] font-semibold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
               {item.label}
             </span>
           </button>

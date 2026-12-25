@@ -87,7 +87,7 @@
     transition: opacity var(--overview-time) var(--overview-curve);
   }
   /* Hidden windows should appear in their tile without flashing at desktop size. */
-  [data-overview] .desktop-window[aria-hidden="true"] {
+  [data-overview] .desktop-window:is([data-minimized], [data-backgrounded]) {
     animation: reveal-window var(--overview-time) ease-in both;
   }
   .overview-target { animation: reveal-window 50ms 25ms ease-out both; }

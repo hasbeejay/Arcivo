@@ -51,6 +51,7 @@ model User {
   notes        Note[]
   tags         Tag[]
   collections  Collection[]
+  recycleItems RecycleItem[]
 
   @@map("users")
 }
@@ -182,3 +183,15 @@ model CollectionItem {
   @@map("collection_items")
 }
 
+model RecycleItem {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  kind      String
+  title     String
+  payload   Json
+  deletedAt DateTime @default(now()) @map("deleted_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, deletedAt])
+  @@map("recycle_items")
+}

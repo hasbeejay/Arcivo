@@ -1,3 +1,6 @@
+import { FolderPicker, FolderStyles } from './FolderIcons';
+import type { FolderStyle } from '../hooks/useAppearance';
+import { DesktopWidgets } from './DesktopWidgets';
 import { OverviewStage } from './WindowOverview';
 import { FridayWindow } from './FridayWindow';
 import { ItemMenus } from './ItemMenu';
@@ -13,8 +16,10 @@ import {
   Folder as FolderIcon,
   Image as ImageIcon,
   Layers,
+  Palette,
   Pencil,
-  Plus,
+  FolderPlus,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Trash2,
@@ -22,7 +27,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../store/auth';
 import { useTheme } from '../hooks/useTheme';
-import { useAppearance } from '../hooks/useAppearance';
+import { isHexColor, useAppearance } from '../hooks/useAppearance';
 import { SaveModal, type SaveDraft } from '../components/workspace/SaveModal';
 import { ResourceDrawer } from '../components/workspace/ResourceDrawer';
 import {
@@ -59,8 +64,11 @@ import { Finder } from './Finder';
 import { Dock } from './Dock';
 import { MenuBar } from './MenuBar';
 import { DesktopIcons } from './DesktopIcons';
+import { DesktopWallpaper } from './DesktopWallpaper';
+import { FolderGlyph } from './AppIcon';
+import { matchesWorkspaceShortcut } from './shortcuts';
 import { Spotlight } from './Spotlight';
-import { SettingsWindow } from './SettingsWindow';
+import { SettingsWindow, type SettingsTab } from './SettingsWindow';
 import { NotesWindow } from './NotesWindow';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import type { FinderLocation } from './types';
@@ -68,9 +76,10 @@ import type { FinderLocation } from './types';
 import {Notifications, type Notify} from './Notifications';
 
 export default function Desktop() {
-  const { isDark, toggleTheme } = useTheme();
-  const { accent, setAccent, wallpaper, setWallpaper, customWallpaper, setCustomWallpaper } =
-    useAppearance();
+  const { theme, isDark, setTheme, toggleTheme } = useTheme();
+  const { accent, setAccent, wallpaper, setWallpaper, customWallpaper, setCustomWallpaper, preferences, updatePreferences } =
+    useAppearance(isDark);
+  const showWidgets = Object.values(preferences.widgets).some(Boolean);
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   const updateProfile = useAuthStore((state) => state.updateProfile);
@@ -119,14 +128,26 @@ export default function Desktop() {
     kind: 'sort' | 'reset';
     seq: number;
   } | null>(null);
-  const [dialog, setDialog] = useState<{
+  const [dialog, setDialog] = useState<{ mode: 'create'; kind: 'folder' } | {
+    mode: 'color'; kind: 'folder'; id: string; name: string;
+  } | {
     mode: 'rename' | 'delete';
     kind: 'folder' | 'collection';
     id: string;
     name: string;
   } | null>(null);
   const [dialogName, setDialogName] = useState('');
+  const [dialogStyle, setDialogStyle] = useState<FolderStyle>();
+  const saveFolderStyle = (id: string) => {
+    const folderOverrides = { ...preferences.folderOverrides };
+    if (dialogStyle) folderOverrides[id] = dialogStyle;
+    else delete folderOverrides[id];
+    updatePreferences({ folderOverrides });
+  };
+  const [dialogColor, setDialogColor] = useState(folderPalette[0]);
   const [dialogBusy, setDialogBusy] = useState(false);
+  const [dialogError, setDialogError] = useState('');
+  const [settingsTabRequest, setSettingsTabRequest] = useState<{ tab: SettingsTab }>();
 
 
   const autoOpened = useRef(false);
@@ -149,7 +170,7 @@ export default function Desktop() {
     navigate,
     setBounds,
     refit,
-  } = useWindows({ folders, collections });
+  } = useWindows({ folders, collections, showWidgets });
 
   useEffect(() => {
     let cancelled = false;
@@ -201,16 +222,41 @@ export default function Desktop() {
     };
   }, [refit]);
 
-  const openSave = (folderId?: string) => {
+  const openSave = useCallback((folderId?: string) => {
     setTrailTitle('');
     setSeasonUrl('');
     setSaveFolderId(folderId ?? null);
     setSaveOpen(true);
-  };
+  }, []);
+
+  const openCreateFolder = useCallback(() => {
+    setDialogStyle(undefined);
+    setDialog({ mode: 'create', kind: 'folder' });
+    setDialogName('');
+    setDialogError('');
+    setDialogColor(folderPalette[folders.length % folderPalette.length]);
+  }, [folders.length]);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (activeId) return;
+      if (dialog) {
+        if (event.key === 'Escape' && !dialogBusy) setDialog(null);
+        return;
+      }
+      if (activeId || saveOpen || tool || center || desktopMenu || folderMenu || collectionMenu) return;
+      if (!spotlightOpen && !event.repeat && !event.defaultPrevented && !event.isComposing &&
+        !(event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]'))) {
+        if (matchesWorkspaceShortcut(event, 'newSave')) {
+          event.preventDefault();
+          openSave();
+          return;
+        }
+        if (focusedWindowId && matchesWorkspaceShortcut(event, 'closeWindow')) {
+          event.preventDefault();
+          close(focusedWindowId);
+          return;
+        }
+      }
       const mod = event.metaKey || event.ctrlKey;
       if (!mod) return;
 
@@ -219,25 +265,16 @@ export default function Desktop() {
         setSpotlightOpen((open) => !open);
         return;
       }
-      if (event.key.toLowerCase() === 'n') {
-        event.preventDefault();
-        openSave();
-        return;
-      }
       if (event.key === ',') {
         event.preventDefault();
         openSettings();
         return;
       }
-      if (event.key.toLowerCase() === 'w') {
-        event.preventDefault();
-        if (focusedWindowId) close(focusedWindowId);
-      }
     };
 
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [activeId, close, focusedWindowId, openSettings]);
+  }, [activeId, center, close, collectionMenu, desktopMenu, dialog, dialogBusy, focusedWindowId, folderMenu, openSave, openSettings, saveOpen, spotlightOpen, tool]);
 
   const folderCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -317,11 +354,6 @@ export default function Desktop() {
     setResources((current) =>
       current.map((item) => (item.id === id ? { ...item, isFavorite: nextFavorite } : item)),
     );
-    notify(
-      nextFavorite ? 'Added to Liked' : 'Removed from Liked',
-      resource.title,
-      'success',
-    );
 
     try {
       await updateResource(id, { isFavorite: nextFavorite });
@@ -373,12 +405,12 @@ export default function Desktop() {
   }, [loadState, resources]);
 
   const handleSave = async (draft: SaveDraft) => {
-    const folder = folders.find((item) => item.id === draft.folderId) ?? folders[0];
+    const folder = folders.find((item) => item.id === draft.folderId);
     const created = await createResource({
       url: draft.url,
       title: draft.title,
       kind: draft.kind,
-      folderId: draft.folderId || folder?.id,
+      folderId: draft.folderId,
       tags: draft.tags,
       note: draft.note,
     });
@@ -388,11 +420,7 @@ export default function Desktop() {
     if (folder) navigateFinder({ type: 'folder', id: folder.id });
     else navigateFinder({ type: 'smart', id: 'all' });
     notify(`Saved to ${folder?.name ?? 'your archive'}`, created.title, 'success', created.id);
-    try {
-      setTags(await fetchTags());
-    } catch {
-      // Tag list refresh is best-effort; the save itself succeeded.
-    }
+    if (draft.tags.length) void fetchTags().then(setTags).catch(() => {});
   };
 
   const handleRefreshMetadata = async (id: string) => {
@@ -402,22 +430,25 @@ export default function Desktop() {
         current.map((resource) => (resource.id === id ? updated : resource)),
       );
       if (updated.note) setNotesRevision(value => value + 1);
-      notify('Metadata refreshed', updated.title, 'success');
     } catch (error) {
       notify('Could not refresh metadata', apiErrorMessage(error), 'error');
       throw error;
     }
   };
 
+  const addFolder = async (name: string, color = folderPalette[folders.length % folderPalette.length]) => {
+    const folder = await createFolderRequest({
+      name,
+      color,
+    });
+    setFolders((current) => [...current.filter(item => item.id !== folder.id), folder]);
+    return folder;
+  };
+
   const handleCreateFolder = async (name: string) => {
     try {
-      const folder = await createFolderRequest({
-        name,
-        color: folderPalette[folders.length % folderPalette.length],
-      });
-      setFolders((current) => [...current, folder]);
+      const folder = await addFolder(name);
       navigateFinder({ type: 'folder', id: folder.id });
-      notify('Folder created', name);
     } catch (error) {
       notify('Could not create folder', apiErrorMessage(error), 'error');
     }
@@ -431,7 +462,6 @@ export default function Desktop() {
       });
       setCollections((current) => [...current, collection]);
       navigateFinder({ type: 'collection', id: collection.id });
-      notify('Collection created', name);
     } catch (error) {
       notify('Could not create collection', apiErrorMessage(error), 'error');
     }
@@ -469,7 +499,6 @@ export default function Desktop() {
     apply(add);
     try {
       await (add ? addCollectionItem : removeCollectionItem)(collectionId, resourceId);
-      notify(add ? 'Added to collection' : 'Removed from collection', `${resource.title} → ${collection.name}`);
     } catch (error) {
       apply(!add);
       notify(add ? 'Could not add to collection' : 'Could not remove from collection', apiErrorMessage(error), 'error');
@@ -488,7 +517,6 @@ export default function Desktop() {
     try {
       const tag = await createTagRequest(input);
       setTags((current) => [...current, tag].sort((a, b) => a.name.localeCompare(b.name)));
-      notify('Tag created', tag.name);
     } catch (error) {
       notify('Could not create tag', apiErrorMessage(error), 'error');
       throw error;
@@ -512,7 +540,6 @@ export default function Desktop() {
           })),
         );
       }
-      notify('Tag updated', updated.name);
     } catch (error) {
       notify('Could not update tag', apiErrorMessage(error), 'error');
       throw error;
@@ -532,7 +559,6 @@ export default function Desktop() {
           })),
         );
       }
-      notify('Tag deleted', existing?.name ?? 'Tag');
     } catch (error) {
       notify('Could not delete tag', apiErrorMessage(error), 'error');
       throw error;
@@ -546,7 +572,6 @@ export default function Desktop() {
     setResources((current) => current.map((item) => item.id === resourceId ? { ...item, folderId } : item));
     try {
       await updateResource(resourceId, { folderId });
-      notify('Moved to folder', destination.name);
     } catch (error) {
       setResources((current) => current.map((item) => item.id === resourceId ? { ...item, folderId: resource.folderId } : item));
       notify('Could not move save', apiErrorMessage(error), 'error');
@@ -582,18 +607,23 @@ export default function Desktop() {
 
   const applyLayoutCommand = (kind: 'sort' | 'reset') => {
     setLayoutCommand({ kind, seq: Date.now() });
-    notify(
-      kind === 'sort' ? 'Icons arranged' : 'Icon layout reset',
-      kind === 'sort' ? 'Sorted by name, right to left.' : 'Every item is back in its default spot.',
-    );
   };
 
   const openFolderDialog = (mode: 'rename' | 'delete', folder: WorkspaceFolder) => {
+    setDialogError('');
     setDialog({ mode, kind: 'folder', id: folder.id, name: folder.name });
     setDialogName(folder.name);
   };
 
+  const openFolderColor = (folder: WorkspaceFolder) => {
+    setDialogError('');
+    setDialogStyle(preferences.folderOverrides[folder.id]);
+    setDialogColor(isHexColor(folder.color) ? folder.color : folderPalette[0]);
+    setDialog({ mode: 'color', kind: 'folder', id: folder.id, name: folder.name });
+  };
+
   const openCollectionDialog = (mode: 'rename' | 'delete', collection: WorkspaceCollection) => {
+    setDialogError('');
     setDialog({ mode, kind: 'collection', id: collection.id, name: collection.name });
     setDialogName(collection.name);
   };
@@ -601,6 +631,39 @@ export default function Desktop() {
   const submitDialog = async () => {
     const current = dialog;
     if (!current || dialogBusy) return;
+
+    if (current.mode === 'create') {
+      const name = dialogName.trim();
+      if (!name) return;
+      setDialogBusy(true);
+      setDialogError('');
+      try {
+        const created = await addFolder(name, dialogColor);
+        saveFolderStyle(created.id);
+        setDialog(null);
+      } catch (error) {
+        setDialogError(apiErrorMessage(error));
+      } finally {
+        setDialogBusy(false);
+      }
+      return;
+    }
+
+    if (current.mode === 'color') {
+      setDialogBusy(true);
+      setDialogError('');
+      try {
+        const updated = await updateFolderRequest(current.id, { color: dialogColor });
+        saveFolderStyle(current.id);
+        setFolders(items => items.map(item => item.id === updated.id ? updated : item));
+        setDialog(null);
+      } catch (error) {
+        setDialogError(apiErrorMessage(error));
+      } finally {
+        setDialogBusy(false);
+      }
+      return;
+    }
 
     if (current.mode === 'rename') {
       const name = dialogName.trim();
@@ -613,13 +676,11 @@ export default function Desktop() {
         if (current.kind === 'folder') {
           const updated = await updateFolderRequest(current.id, { name });
           setFolders((items) => items.map((item) => (item.id === updated.id ? updated : item)));
-          notify('Folder renamed', updated.name);
         } else {
           const updated = await updateCollectionRequest(current.id, { name });
           setCollections((items) =>
             items.map((item) => (item.id === updated.id ? updated : item)),
           );
-          notify('Collection renamed', updated.name);
         }
         setDialog(null);
       } catch (error) {
@@ -642,11 +703,9 @@ export default function Desktop() {
         setResources((items) =>
           items.map((item) => (item.folderId === current.id ? { ...item, folderId: '' } : item)),
         );
-        notify('Folder deleted', current.name);
       } else {
         await deleteCollectionRequest(current.id);
         setCollections((items) => items.filter((item) => item.id !== current.id));
-        notify('Collection deleted', current.name);
       }
       setDialog(null);
     } catch (error) {
@@ -677,14 +736,13 @@ export default function Desktop() {
     {
       id: 'new-folder',
       label: 'New folder…',
-      icon: Plus,
-      shortcut: '⌘N',
-      onSelect: () => openSave(),
+      icon: FolderPlus,
+      onSelect: openCreateFolder,
     },
     {
       id: 'sync',
       label: 'Sync archive',
-      icon: Sparkles,
+      icon: RefreshCw,
       onSelect: () => refresh(),
     },
     { type: 'divider' },
@@ -692,7 +750,10 @@ export default function Desktop() {
       id: 'wallpaper',
       label: 'Wallpaper & accent…',
       icon: ImageIcon,
-      onSelect: () => openSettings(),
+      onSelect: () => {
+        setSettingsTabRequest({ tab: 'appearance' });
+        openSettings();
+      },
     },
   ];
 
@@ -704,11 +765,11 @@ export default function Desktop() {
         {
           id: 'open-folder',
           label: 'Open folder',
-          icon: FolderIcon,
+          icon: FolderIcon, folderId: folderMenu.folder.id, iconColor: folderMenu.folder.color,
           onSelect: () => newFinderWindow({ type: 'folder', id: folderMenu.folder.id }),
         },
         {
-          id: 'friday-folder', label: 'Open with FRIDAY', icon: Sparkles,
+          id: 'friday-folder', label: 'Open with FRIDAY', icon: Sparkles, app: 'friday',
           onSelect: () => summarizeFolder(folderMenu.folder),
         },
         { type: 'divider' },
@@ -717,6 +778,12 @@ export default function Desktop() {
           label: 'Rename…',
           icon: Pencil,
           onSelect: () => openFolderDialog('rename', folderMenu.folder),
+        },
+        {
+          id: 'folder-color',
+          label: 'Customize folder…',
+          icon: Palette,
+          onSelect: () => openFolderColor(folderMenu.folder),
         },
         {
           id: 'delete-folder',
@@ -733,12 +800,12 @@ export default function Desktop() {
         {
           id: 'open-collection',
           label: 'Open collection',
-          icon: Layers,
+          icon: Layers, iconColor: collectionMenu.collection.color,
           onSelect: () =>
             newFinderWindow({ type: 'collection', id: collectionMenu.collection.id }),
         },
         {
-          id: 'friday-collection', label: 'Open with FRIDAY', icon: Sparkles,
+          id: 'friday-collection', label: 'Open with FRIDAY', icon: Sparkles, app: 'friday',
           onSelect: () => setTool({ type: 'friday', target: {
             type: 'collection', id: collectionMenu.collection.id, title: collectionMenu.collection.name,
           } }),
@@ -763,7 +830,6 @@ export default function Desktop() {
   const refresh = () => {
     setReloadKey((key) => key + 1);
     setNotesRevision(value => value + 1);
-    notify('Syncing archive', 'Pulling the latest from your Chrome extension.');
   };
 
   const closeActiveWindow = () => {
@@ -771,10 +837,12 @@ export default function Desktop() {
   };
 
   const openAccount = () => {
+    setSettingsTabRequest({ tab: 'account' });
     openSettings();
   };
 
   return (
+    <FolderStyles.Provider value={preferences}>
     <Tools.Provider value={setTool}>
     <ItemMenus resources={resources} notes={notebook.notes} openSave={setActiveId}
       requestDelete={id => setSelection({ id, confirmDelete: true })}
@@ -782,27 +850,10 @@ export default function Desktop() {
     <OverviewStage windows={windows} active={focusedWindowId} restore={restore}
       blocked={!!(activeId || saveOpen || spotlightOpen || dialog || tool || center ||
         desktopMenu || folderMenu || collectionMenu)}>
-      <div
-        aria-hidden="true"
-        data-wallpaper={wallpaper}
-        style={
-          wallpaper === 'custom' && customWallpaper
-            ? {
-                backgroundImage: `url(${customWallpaper})`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-                backgroundRepeat: 'no-repeat',
-              }
-            : undefined
-        }
-        className="desktop-wallpaper pointer-events-none absolute inset-0">
-        <span className="desktop-orb desktop-orb-sage" />
-        <span className="desktop-orb desktop-orb-cream" />
-        <span className="desktop-orb desktop-orb-coral" />
-        <span className="desktop-grid" />
-      </div>
+      <DesktopWallpaper id={wallpaper} image={customWallpaper} showGrid={preferences.showGrid} wallpaperFit={preferences.wallpaperFit} />
 
       <MenuBar
+        onOpenBin={() => openFinder({ type: 'smart', id: 'bin' })}
         badge={badge}
         center={center}
         toggleCenter={() => setCenter(v => !v)}
@@ -816,6 +867,7 @@ export default function Desktop() {
         onOpenFinder={openNewFinder}
         onOpenNotes={openNotes}
         onNewSave={() => openSave()}
+        onNewFolder={openCreateFolder}
         onSettings={() => openSettings()}
         onOpenAccount={openAccount}
         onToggleTheme={toggleTheme}
@@ -823,11 +875,15 @@ export default function Desktop() {
         onCloseActive={closeActiveWindow}
         onRefresh={refresh}
         onSpotlight={() => setSpotlightOpen(true)}
-        onAbout={() => notify('Arcivo Desktop', 'Everything worth keeping, organized like a desktop.')}
+        onAbout={() => { setSettingsTabRequest({ tab: 'about' }); openSettings(); }}
       />
 
+      {showWidgets && <DesktopWidgets update={updatePreferences} preferences={preferences} resources={resources}
+        ready={loadState === 'ready'} now={now} openArchive={() => openFinder({ type: 'smart', id: 'all' })}
+        edit={() => { setSettingsTabRequest({ tab: 'appearance' }); openSettings(); }} />}
       {!compact && (
         <DesktopIcons
+          showWidgets={showWidgets}
           folders={folders}
           counts={counts}
           folderCounts={folderCounts}
@@ -856,6 +912,7 @@ export default function Desktop() {
               onBoundsChange={setBounds}>
               {item.app === 'finder' ? (
                 <Finder
+                  onRestore={refresh}
                   location={item.finder ?? { type: 'smart', id: 'all' }}
                   navigationKey={item.finderKey}
                   recentSince={recentSince}
@@ -877,6 +934,7 @@ export default function Desktop() {
                   onToggleFavorite={(id) => void handleToggleFavorite(id)}
                   onNewSave={openSave}
                   onCreateFolder={handleCreateFolder}
+                  onFolderColor={openFolderColor}
                   onMoveResource={handleMoveResource}
                   onFolderContextMenu={handleFolderContextMenu}
                   onCreateCollection={handleCreateCollection}
@@ -903,11 +961,14 @@ export default function Desktop() {
               ) : (
                 <SettingsWindow
                   user={user}
-                  isDark={isDark}
+                  theme={theme}
                   compact={compact}
+                  tabRequest={settingsTabRequest}
                   accent={accent}
                   wallpaper={wallpaper}
                   customWallpaper={customWallpaper}
+                  preferences={preferences}
+                  onPreferencesChange={updatePreferences}
                   counts={{
                     resources: counts.all,
                     folders: counts.folders,
@@ -919,7 +980,7 @@ export default function Desktop() {
                   onCustomWallpaperChange={setCustomWallpaper}
                   onUpdateProfile={updateProfile}
                   onChangePassword={changePassword}
-                  onToggleTheme={toggleTheme}
+                  onThemeChange={setTheme}
                   onLogout={logout}
                   onRefresh={refresh}
                   onOpenFinder={openNewFinder}
@@ -938,6 +999,8 @@ export default function Desktop() {
       <Dock
         onOpenFriday={openFriday}
         compact={compact}
+        smallIcons={preferences.dockSize === 'compact'}
+        magnify={preferences.magnifyDock}
         windows={windows}
         onOpenFinder={openNewFinder}
         onOpenSettings={() => openSettings()}
@@ -1018,6 +1081,9 @@ export default function Desktop() {
               if (event.target === event.currentTarget && !dialogBusy) setDialog(null);
             }}>
             <motion.form
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="item-dialog-title"
               initial={{ scale: 0.96, y: 10 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.97, y: 6 }}
@@ -1026,23 +1092,25 @@ export default function Desktop() {
                 event.preventDefault();
                 void submitDialog();
               }}
-              className="w-[min(360px,calc(100vw-32px))] rounded-2xl border border-app-border/15 bg-app-panel p-4 shadow-2xl">
+              className="max-h-[90dvh] overflow-y-auto w-[min(360px,calc(100vw-32px))] rounded-2xl border border-app-border/15 bg-app-panel p-4 shadow-2xl">
               <div className="flex items-start gap-2.5">
                 <span
                   className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
                     dialog.mode === 'delete'
-                      ? 'bg-brand-berry-500/15 text-brand-berry-600 dark:text-brand-coral-300'
+                      ? 'bg-brand-berry-500/15 text-app-danger'
                       : 'bg-app-accent/15 text-app-accent'
                   }`}>
                   {dialog.mode === 'delete' ? (
                     <Trash2 className="h-4 w-4" />
+                  ) : dialog.mode === 'create' || dialog.mode === 'color' ? (
+                    <FolderGlyph variant={dialogStyle} color={dialogColor} size={24} />
                   ) : (
                     <Pencil className="h-4 w-4" />
                   )}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-[13px] font-bold text-app-text">
-                    {dialog.mode === 'delete'
+                  <h3 id="item-dialog-title" className="text-[13px] font-bold text-app-text">
+                    {dialog.mode === 'color' ? 'Customize folder' : dialog.mode === 'create' ? 'New folder' : dialog.mode === 'delete'
                       ? dialog.kind === 'folder'
                         ? 'Delete this folder?'
                         : 'Delete this collection?'
@@ -1050,53 +1118,69 @@ export default function Desktop() {
                         ? 'Rename folder'
                         : 'Rename collection'}
                   </h3>
-                  <p className="mt-0.5 text-[10.5px] leading-relaxed text-app-muted">
-                    {dialog.mode === 'delete'
-                      ? dialog.kind === 'folder'
-                        ? `“${dialog.name}” will be removed. Saves inside it stay in your archive.`
-                        : `“${dialog.name}” will be removed. The saves themselves stay in your archive.`
-                      : dialog.kind === 'folder'
-                        ? 'Give this folder a name that fits what you keep in it.'
-                        : 'Choose a name that describes this collection.'}
-                  </p>
+                  {dialog.mode === 'delete' && <p className="mt-0.5 text-[10.5px] leading-relaxed text-app-muted">
+                    {dialog.kind === 'folder'
+                      ? `“${dialog.name}” will move to the Recycle Bin. Saves inside it stay in your archive.`
+                      : `“${dialog.name}” will move to the Recycle Bin. The saves themselves stay in your archive.`}
+                  </p>}
                 </div>
               </div>
 
-              {dialog.mode === 'rename' && (
+              {(dialog.mode === 'rename' || dialog.mode === 'create') && (
                 <input
                   autoFocus
                   value={dialogName}
                   onChange={(event) => setDialogName(event.target.value)}
                   maxLength={60}
                   aria-label="Name"
+                  disabled={dialogBusy}
+                  placeholder={dialog.mode === 'create' ? 'Folder name' : undefined}
                   className="mt-3 w-full rounded-lg border border-app-border/15 bg-app-card/70 px-2.5 py-2 text-[11.5px] font-medium text-app-text outline-none focus:border-app-accent/50"
                 />
               )}
+              {(dialog.mode === 'create' || dialog.mode === 'color') && (
+                <fieldset disabled={dialogBusy} className="mt-3 space-y-2">
+                  <legend className="text-xs font-semibold text-app-muted">{dialog.mode === 'color' ? dialog.name : 'Icon color'}</legend>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {folderPalette.map(color => (
+                      <button key={color} type="button" aria-label={`Use ${color}`} aria-pressed={dialogColor.toLowerCase() === color.toLowerCase()}
+                        onClick={() => setDialogColor(color)} style={{ backgroundColor: color }}
+                        className="h-6 w-6 rounded-full border border-app-border/20 aria-pressed:ring-2 aria-pressed:ring-app-accent aria-pressed:ring-offset-2 aria-pressed:ring-offset-app-panel" />
+                    ))}
+                    <label className="flex items-center gap-1.5 text-xs text-app-muted">
+                      <input type="color" value={dialogColor} onChange={event => setDialogColor(event.target.value)} className="h-7 w-8 cursor-pointer rounded-md border border-app-border/15 bg-app-card p-0.5" />
+                      Custom
+                    </label>
+                  </div>
+                  <FolderPicker allowDefault value={dialogStyle} color={dialogColor} change={setDialogStyle} />
+                </fieldset>
+              )}
+              {dialogError && <p role="alert" className="mt-2 text-xs text-app-danger">{dialogError}</p>}
 
               <div className="mt-4 flex justify-end gap-2">
                 <button
                   type="button"
                   disabled={dialogBusy}
                   onClick={() => setDialog(null)}
-                  className="rounded-lg border border-app-border/15 px-2.5 py-1.5 text-[11px] font-semibold text-app-muted transition-colors hover:bg-app-hover/5 disabled:opacity-50">
+                  className="arcivo-secondary rounded-lg border border-app-control px-2.5 py-1.5 text-[11px] font-semibold text-app-text transition-colors hover:bg-app-hover/5">
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={
                     dialogBusy ||
-                    (dialog.mode === 'rename' && dialogName.trim().length === 0)
+                    ((dialog.mode === 'create' || dialog.mode === 'rename') && dialogName.trim().length === 0)
                   }
-                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-white transition-transform disabled:opacity-50 ${
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-transform ${
                     dialog.mode === 'delete'
-                      ? 'bg-brand-berry-500 hover:-translate-y-0.5'
-                      : 'bg-app-accent hover:-translate-y-0.5'
+                      ? 'arcivo-danger'
+                      : 'arcivo-primary'
                   }`}>
                   {dialogBusy
                     ? 'Working…'
                     : dialog.mode === 'delete'
-                      ? 'Delete'
-                      : 'Save name'}
+                      ? 'Move to Bin'
+                      : dialog.mode === 'create' ? 'Create folder' : dialog.mode === 'color' ? 'Save changes' : 'Save name'}
                 </button>
               </div>
             </motion.form>
@@ -1122,7 +1206,6 @@ export default function Desktop() {
           setResources(list => list.map(r => r.id === id ? updated : r));
           if (changes.tags) void fetchTags().then(setTags).catch(() => {});
           setNotesRevision(v => v + 1);
-          notify(changes.trail ? 'Trail updated' : 'Changes saved', updated.title, 'success', updated.id);
         }}
         onDelete={async id => {
           await deleteResource(id);
@@ -1134,7 +1217,6 @@ export default function Desktop() {
           }));
           setNotesRevision(v => v + 1);
           void fetchTags().then(setTags).catch(() => {});
-          notify('Removed from archive', activeResource?.title ?? '');
         }}
         onClose={() => setActiveId(null)}
         onToggleFavorite={(id) => void handleToggleFavorite(id)}
@@ -1150,6 +1232,8 @@ export default function Desktop() {
         }}
         open={saveOpen}
         folders={folders}
+        availableTags={tags}
+        onCreateFolder={addFolder}
         defaultFolderId={saveFolderId}
         onClose={() => setSaveOpen(false)}
         onSave={handleSave}
@@ -1159,14 +1243,14 @@ export default function Desktop() {
         open={center} close={() => setCenter(false)} visit={setActiveId}
         exists={id => resources.some(r => r.id === id)} />
 
-      <div className="pointer-events-none absolute bottom-24 left-4 z-0 hidden items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.18em] text-app-subtle/70 lg:flex">
+      {!preferences.widgets.archive && <div className="pointer-events-none absolute bottom-24 left-4 z-0 hidden items-center gap-1.5 rounded-md bg-app-panel px-2 py-1 text-[10px] font-semibold text-app-muted lg:flex">
         <Sparkles className="h-3 w-3" />
         <span>{resources.length} saves in Arcivo</span>
-      </div>
+      </div>}
 
       {loadState === 'error' && (
         <div className="pointer-events-none absolute left-4 top-12 z-20 flex max-w-xs items-start gap-2 rounded-xl border border-brand-berry-500/25 bg-app-panel/90 px-2.5 py-2 text-[10.5px] text-app-muted shadow-lg backdrop-blur-xl">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-berry-600 dark:text-brand-coral-300" />
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-app-danger" />
           <span>
             <strong className="block font-semibold text-app-text">Archive sync paused</strong>
             {loadError || 'Could not reach the Arcivo API.'}
@@ -1199,5 +1283,6 @@ export default function Desktop() {
     </OverviewStage>
     </ItemMenus>
     </Tools.Provider>
+    </FolderStyles.Provider>
   );
 }

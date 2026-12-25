@@ -1,3 +1,4 @@
+import { SymbolIcon } from '../../desktop/SymbolIcon';
 import { Trail } from './Trail';
 import { isWatchable, watchLabels, type WatchStatus } from '../../data/workspace';
 import { FridayButton } from '../../desktop/Friday';
@@ -12,13 +13,13 @@ import {
   Check,
   Clock,
   ExternalLink,
-  Folder as FolderIcon,
+  Folder,
   Loader2,
   RefreshCw,
   ShieldCheck,
   Pencil,
   Trash2,
-  Star,
+  Heart,
   StickyNote,
   X,
 } from 'lucide-react';
@@ -188,8 +189,8 @@ export function ResourceDrawer({
               className={`group relative shrink-0 overflow-hidden bg-gradient-to-tr p-4 motion-safe:transition-[height] motion-safe:duration-300 ${mode === 'view' ? 'h-48' : 'h-24'} ${meta.gradient}`}>
               <ResourceCover resource={resource} />
               <div className="relative flex items-start justify-between">
-                <span className="rounded-md border border-white/20 bg-black/25 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-white backdrop-blur-md">
-                  {meta.label}
+                <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-black/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-white backdrop-blur-md">
+                  <SymbolIcon accent icon={meta.icon} size={14} />{meta.label}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -198,23 +199,23 @@ export function ResourceDrawer({
                     onClick={() => onToggleFavorite(resource.id)}
                     aria-label={resource.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
                     aria-pressed={resource.isFavorite}
-                    className="rounded-lg border border-white/15 bg-black/25 p-1.5 text-white/90 backdrop-blur-md transition-colors hover:bg-black/35">
-                    <Star
-                      className={`h-3.5 w-3.5 ${resource.isFavorite ? 'fill-brand-cream-200 text-brand-cream-200' : ''}`}
+                    className="rounded-lg border border-white/15 bg-black/70 p-1.5 text-white backdrop-blur-md transition-colors hover:bg-black/80">
+                    <Heart
+                      className={`h-3.5 w-3.5 ${resource.isFavorite ? 'fill-[#42e791] text-[#42e791]' : ''}`}
                     />
                   </button>
                   <button
                     type="button"
                     onClick={dismiss}
                     aria-label={mode === 'view' ? 'Close details' : 'Cancel'}
-                    className="rounded-lg border border-white/15 bg-black/25 p-1.5 text-white/90 backdrop-blur-md transition-colors hover:bg-black/35">
+                    className="rounded-lg border border-white/15 bg-black/70 p-1.5 text-white backdrop-blur-md transition-colors hover:bg-black/80">
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
               <div className="absolute inset-x-4 bottom-2 flex items-center gap-2">
-                <span className="flex items-center gap-1 rounded-md border border-white/15 bg-black/25 px-1.5 py-0.5 font-mono text-[9px] text-white/90 backdrop-blur-md">
+                <span className="flex items-center gap-1 rounded-md border border-white/15 bg-black/70 px-1.5 py-0.5 font-mono text-[9px] text-white backdrop-blur-md">
                   {resource.faviconUrl && (
                     <img
                       src={resource.faviconUrl}
@@ -229,7 +230,7 @@ export function ResourceDrawer({
                   {resource.siteName || safeHostname(resource.url)}
                 </span>
                 {resource.hasSnapshot && (
-                  <span className="flex items-center gap-1 rounded-md border border-white/15 bg-black/25 px-1.5 py-0.5 text-[9px] text-white/90 backdrop-blur-md">
+                  <span className="flex items-center gap-1 rounded-md border border-white/15 bg-black/70 px-1.5 py-0.5 text-[9px] text-white backdrop-blur-md">
                     <ShieldCheck className="h-2.5 w-2.5" /> Reader copy kept
                   </span>
                 )}
@@ -260,8 +261,7 @@ export function ResourceDrawer({
                       className="space-y-4 text-sm text-app-muted">
                       <p className="font-semibold text-app-text">{resource.title}</p>
                       <p>
-                        This permanently removes the link from your archive and all collections. Linked
-                        notes stay in Notes.
+                        You can restore this save from the Recycle Bin. Linked notes stay in Notes.
                       </p>
                       <div className="flex gap-3">
                         <button
@@ -272,15 +272,15 @@ export function ResourceDrawer({
                         </button>
                         <button
                           disabled={busy}
-                          className="rounded-xl bg-rose-600 px-4 py-2 font-semibold text-white hover:bg-rose-700"
+                          className="arcivo-danger rounded-xl px-4 py-2 font-semibold"
                           onClick={() => void submit()}>
-                          {busy ? 'Deleting…' : 'Delete permanently'}
+                          {busy ? 'Deleting…' : 'Move to Bin'}
                         </button>
                       </div>
                     </motion.div>
                   )}
                   {error && (
-                    <p role="alert" className="mt-3 text-xs text-rose-500">
+                    <p role="alert" className="mt-3 text-xs text-app-danger">
                       {error}
                     </p>
                   )}
@@ -308,7 +308,7 @@ export function ResourceDrawer({
                       <>
                         <span className="h-1 w-1 rounded-full bg-app-border/30" />
                         <span className="flex items-center gap-1">
-                          <FolderIcon className="h-3 w-3" style={{ color: folder.color }} />
+                          <SymbolIcon accent icon={Folder} folderId={folder.id} color={folder.color} size={15} />
                           {folder.name}
                         </span>
                       </>
@@ -344,7 +344,7 @@ export function ResourceDrawer({
                       href={resource.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="sheen group inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-brand-berry-600 via-brand-berry-500 to-brand-coral-500 px-3 py-2.5 text-[12px] font-semibold text-white shadow-lg shadow-brand-berry-600/25 transition-all hover:-translate-y-0.5 hover:shadow-brand-berry-600/40">
+                      className="sheen group inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl arcivo-primary px-3 py-2.5 text-[12px] font-semibold shadow-lg shadow-brand-berry-600/25 transition-all hover:-translate-y-0.5 hover:shadow-brand-berry-600/40">
                       Open original
                       <ExternalLink className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
                     </a>
@@ -374,7 +374,7 @@ export function ResourceDrawer({
                     <button
                       disabled={refreshing}
                       onClick={() => setMode('delete')}
-                      className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-rose-600 hover:bg-rose-500/10 dark:text-rose-300">
+                      className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-app-danger hover:bg-rose-500/10">
                       <Trash2 size={14} /> Delete
                     </button>
                   </div>
@@ -383,7 +383,7 @@ export function ResourceDrawer({
                   </div>
                   <Trail key={resource.id} seed={resource} library={library} busy={busy || refreshing}
                     change={trail => submit({trail})} open={onRelated} attach={onAttach}/>
-                  {error && <p role="alert" className="text-xs text-rose-500">{error}</p>}
+                  {error && <p role="alert" className="text-xs text-app-danger">{error}</p>}
                   {resource.aiSummary.length > 0 && (
                     <ul className="mt-4 list-inside list-disc text-sm text-app-muted">
                       {resource.aiSummary.map((line) => (
@@ -467,7 +467,7 @@ export function ResourceDrawer({
                       {resource.url}
                       <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                     </a>
-                    {refreshError && <p className="mt-1.5 text-[10px] text-rose-500">{refreshError}</p>}
+                    {refreshError && <p className="mt-1.5 text-[10px] text-app-danger">{refreshError}</p>}
                   </div>
 
                   <p className="mt-5 text-center text-[9px] text-app-subtle">

@@ -1,6 +1,6 @@
 import type { ResourceKind } from '../data/workspace';
 
-export type SmartView = 'all' | 'liked' | 'recent' | 'notes' | 'watchlist';
+export type SmartView = 'all' | 'liked' | 'recent' | 'notes' | 'watchlist' | 'bin';
 
 export type FinderLocation =
   | { type: 'smart'; id: SmartView }
@@ -61,6 +61,7 @@ export const kindTitles: Record<ResourceKind, string> = {
 };
 
 const smartTitles: Record<SmartView, string> = {
+  bin: 'Recycle Bin',
   all: 'All Saves',
   watchlist: 'Watchlist',
   liked: 'Liked',

@@ -1,6 +1,9 @@
-import { isWatchable, netflixId } from '../scraper/catalog.js';
+import { duplicate, ensureUniqueSave } from './archive-key.js';
+export { archiveKey } from './archive-key.js';
+import { moveToBin, recycle } from '../recycle.js';
+import { isWatchable } from '../scraper/catalog.js';
 import { noteTitle } from '../notes/note-title.js';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, ResourceType } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
@@ -18,19 +21,6 @@ import { PageMetadataDto } from './dto/page-metadata.dto.js';
 import { PreviewResourceDto } from './dto/preview-resource.dto.js';
 import { QueryResourcesDto } from './dto/query-resources.dto.js';
 import { UpdateResourceDto } from './dto/update-resource.dto.js';
-
-// Preserve meaningful query values and hash-based application routes.
-export function archiveKey(raw: string) {
-  const url = new URL(raw);
-  const netflix = netflixId(url);
-  if (netflix) return 'netflix:' + netflix;
-  for (const key of [...url.searchParams.keys()]) {
-    if (/^(utm_.*|fbclid|gclid|msclkid)$/i.test(key)) url.searchParams.delete(key);
-  }
-  url.searchParams.sort();
-  if (!/^#(\/|!)/.test(url.hash)) url.hash = '';
-  return url.origin + url.pathname.replace(/\/+$/, '') + url.search + url.hash;
-}
 
 const resourceInclude = {
   folder: true,
@@ -297,22 +287,13 @@ export class ResourcesService {
     return this.toResponse(resource);
   }
 
-  private async duplicate(db: Prisma.TransactionClient, userId: string, url: string) {
-    const key = archiveKey(url);
-    const rows = await db.resource.findMany({
-      where: { userId }, select: { id: true, url: true, title: true, folder: { select: { name: true } } },
-    });
-    const match = rows.find(row => archiveKey(row.url) === key);
-    return match ? { id: match.id, title: match.title, folder: match.folder?.name ?? 'Unfiled' } : null;
-  }
-
   async preview(dto: PreviewResourceDto, userId: string) {
     const url = dto.url.trim();
     const meta = await this.resolveMetadata(url, dto.pageMetadata, { allowNetwork: true });
     const resourceType = SCRAPED_TYPE[meta.resourceType] ?? ResourceType.GENERAL;
     return {
       url,
-      duplicate: await this.duplicate(this.prisma, userId, url),
+      duplicate: await duplicate(this.prisma, userId, url),
       title: cleanText(meta.title, 300),
       description: cleanText(meta.description, 1200),
       resourceType,
@@ -423,7 +404,10 @@ export class ResourcesService {
     });
     if (!resource) throw new NotFoundException('Resource not found.');
     if (resource.thumbnailUrl?.startsWith('data:image/')) return { thumbnailUrl: resource.thumbnailUrl };
-    const meta = await this.resolveMetadata(resource.url, undefined, { allowNetwork: true });
+    const meta = await this.resolveMetadata(resource.url, undefined, {
+      allowNetwork: true,
+      bypassCache: Boolean(resource.thumbnailUrl),
+    });
     const thumbnailUrl = meta.thumbnailUrl ?? null;
     if (thumbnailUrl && thumbnailUrl !== resource.thumbnailUrl) {
       await this.prisma.resource.updateMany({
@@ -500,13 +484,7 @@ export class ResourcesService {
     const note = dto.note?.trim();
 
     const created = await this.prisma.$transaction(async (tx) => {
-      // Serialize competing extension and web saves of the same URL for this account.
-      const lock = userId + ':' + archiveKey(url);
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
-      const existing = await this.duplicate(tx, userId, url);
-      if (existing) throw new ConflictException({
-        message: 'Already archived in ' + existing.folder + ' as “' + existing.title + '”.', existing,
-      });
+      await ensureUniqueSave(tx, userId, url);
       const resource = await tx.resource.create({
         data: {
           userId,
@@ -604,7 +582,7 @@ export class ResourcesService {
             });
           }
         } else if (note) {
-          await tx.note.delete({ where: { id: note.id } });
+          await recycle(tx, userId, 'note', note.id);
         }
       }
     });
@@ -613,17 +591,7 @@ export class ResourcesService {
   }
 
   async remove(userId: string, id: string) {
-    const existing = await this.prisma.resource.findFirst({
-      where: { id, userId },
-      select: { id: true },
-    });
-
-    if (!existing) {
-      throw new NotFoundException('Resource not found.');
-    }
-
-    await this.prisma.resource.delete({ where: { id } });
-    return { deleted: true };
+    return moveToBin(this.prisma, userId, 'save', id);
   }
 
   private async attachTags(

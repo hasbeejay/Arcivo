@@ -156,7 +156,7 @@ export function ResourceEditor({
           />
         </label>
         {error && (
-          <p role="alert" className="text-rose-500">
+          <p role="alert" className="text-app-danger">
             {error}
           </p>
         )}
@@ -164,7 +164,7 @@ export function ResourceEditor({
           <button type="button" onClick={onCancel} className="rounded-xl px-4 hover:bg-app-hover/10">
             Cancel
           </button>
-          <button className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-brand-berry-600 py-3 text-white hover:bg-brand-berry-700">
+          <button className="flex flex-1 items-center justify-center gap-2 arcivo-primary rounded-xl py-3">
             {busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Save changes
           </button>
         </div>

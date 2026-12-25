@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 // Pack scaled icons edge to edge around the dock center. All coordinates are
 // relative to the untransformed slots, never measured from moving buttons.
-export function useDockMotion(ref: RefObject<HTMLDivElement>, layout: string, compact: boolean) {
+export function useDockMotion(ref: RefObject<HTMLDivElement>, layout: string, compact: boolean, magnify: boolean) {
   const lastPositions = useRef(new WeakMap<HTMLElement, number>());
   const lastPointer = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -80,7 +80,7 @@ export function useDockMotion(ref: RefObject<HTMLDivElement>, layout: string, co
         if (newest) dock!.scrollLeft = newest.offsetLeft;
       }
       strength =
-        compact || reduced.matches || crowded
+        !magnify || reduced.matches || crowded
           ? 0
           : Math.max(0, Math.min(0.65, (window.innerWidth - box.width - 32) / (3 * size)));
       if (!strength) {
@@ -130,5 +130,5 @@ export function useDockMotion(ref: RefObject<HTMLDivElement>, layout: string, co
       window.removeEventListener('resize', reset);
       reduced.removeEventListener('change', reset);
     };
-  }, [ref, layout, compact]);
+  }, [ref, layout, compact, magnify]);
 }

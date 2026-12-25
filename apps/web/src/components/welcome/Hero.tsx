@@ -42,7 +42,7 @@ export function Hero() {
         <motion.div variants={container} initial={reduced ? false : 'hidden'} animate="show">
           <motion.div variants={item}>
             <span className="inline-flex items-center gap-2 rounded-full border border-app-border/10 bg-app-panel/60 py-1 pl-1 pr-3 text-[11px] font-medium text-app-muted backdrop-blur-xl">
-              <span className="flex items-center gap-1 rounded-full bg-gradient-to-r from-brand-berry-600 to-brand-coral-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+              <span className="flex items-center gap-1 rounded-full bg-app-accent px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-app-on-accent">
                 <Sparkles className="h-2.5 w-2.5" /> New
               </span>
               Reader snapshots that outlive the link
@@ -67,7 +67,7 @@ export function Hero() {
           <motion.div variants={item} className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link
               to="/auth?mode=signup"
-              className="sheen group relative inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-brand-berry-600 via-brand-berry-500 to-brand-coral-500 px-6 py-3 text-sm font-semibold text-white shadow-xl shadow-brand-berry-600/30 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-brand-berry-600/45">
+              className="sheen group relative inline-flex items-center justify-center gap-2 rounded-full arcivo-primary px-6 py-3 text-sm font-semibold shadow-xl shadow-brand-berry-600/30 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-brand-berry-600/45">
               <span className="relative z-10">Start archiving — it&apos;s free</span>
               <ArrowRight className="relative z-10 h-4 w-4 transition-transform group-hover:translate-x-1" />
             </Link>

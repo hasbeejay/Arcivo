@@ -103,7 +103,7 @@ export function LoginView({ workspaceUrl, busy, error, onSubmit }: LoginViewProp
         <button
           type="submit"
           disabled={busy}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-berry-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-brand-berry-600/30 transition-all hover:bg-brand-berry-500 disabled:cursor-not-allowed disabled:opacity-70">
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-berry-700 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-brand-berry-600/30 transition-colors enabled:hover:bg-brand-berry-800 disabled:cursor-not-allowed disabled:bg-brand-ink-700 disabled:text-brand-ink-200">
           {busy ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" /> Signing in…
