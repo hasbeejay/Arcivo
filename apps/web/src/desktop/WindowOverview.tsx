@@ -166,6 +166,7 @@ export function OverviewStage({
   children: ReactNode;
 }) {
   const { open, setOpen } = useOverview(blocked);
+  const desktopPress = useRef<{ target: EventTarget; x: number; y: number } | null>(null);
   const tiles = open ? arrangeWindows(windows, window.innerWidth, window.innerHeight) : [];
   const positions = open ? new Map(windows.map((item, i) => [item.id, tiles[i]])) : null;
   return (
@@ -173,6 +174,22 @@ export function OverviewStage({
       <OverviewTiles.Provider value={positions}>
         <div
           data-overview={open || undefined}
+          onPointerDownCapture={(event) => {
+            desktopPress.current = null;
+            if (open || blocked || event.button !== 0 || event.ctrlKey || !event.isPrimary) return;
+            const target = event.target;
+            if (target !== event.currentTarget && !(target instanceof HTMLElement && target.hasAttribute('data-desktop-surface'))) return;
+            // Outside presses dismiss menus before the click event fires.
+            if (event.currentTarget.querySelector('[role="menu"]')) return;
+            desktopPress.current = { target, x: event.clientX, y: event.clientY };
+          }}
+          onPointerCancelCapture={() => { desktopPress.current = null; }}
+          onClick={(event) => {
+            const press = desktopPress.current;
+            desktopPress.current = null;
+            if (blocked || open || !press || press.target !== event.target || event.defaultPrevented) return;
+            if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < 6) setOpen(true);
+          }}
           className="overview-stage relative h-screen w-screen select-none overflow-hidden bg-app-bg text-app-text"
         >
           {children}

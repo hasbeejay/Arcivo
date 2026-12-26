@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { User } from '../types';
+import type { UpdateProfileInput, User } from '../types';
 import { CreatorCredit } from '../components/CreatorCredit';
 import type { FinderLocation } from './types';
 import type { AccentChoice, DesktopPreferences, WallpaperId } from '../hooks/useAppearance';
@@ -30,7 +30,7 @@ import { AppIcon } from './AppIcon';
 import { AppearanceSettings } from './AppearanceSettings';
 import { ProfileSettings } from './ProfileSettings';
 import { Panel, SectionTitle } from './SettingsControls';
-import { workspaceShortcuts } from './shortcuts';
+import { settingsShortcutLabel, spotlightShortcutLabel, workspaceShortcuts } from './shortcuts';
 import type { WorkspaceTag } from '../data/workspace';
 
 export type SettingsTab = 'account' | 'appearance' | 'tags' | 'sync' | 'about';
@@ -54,8 +54,10 @@ interface SettingsWindowProps {
   onAccentChange: (accent: AccentChoice) => void;
   onWallpaperChange: (wallpaper: WallpaperId) => void;
   onCustomWallpaperChange: (dataUrl: string | null) => void;
-  onUpdateProfile: (input: { fullName?: string; username?: string; avatarUrl?: string | null }) => Promise<void>;
+  onUpdateProfile: (input: UpdateProfileInput) => Promise<void>;
   onChangePassword: (currentPassword: string | undefined, newPassword: string) => Promise<void>;
+  onDeleteAccount: (password: string) => Promise<void>;
+  onCancelAccountDeletion: () => Promise<void>;
   tags: WorkspaceTag[];
   onCreateTag: (input: { name: string; color?: string }) => Promise<void>;
   onUpdateTag: (id: string, input: { name?: string; color?: string }) => Promise<void>;
@@ -93,6 +95,8 @@ export function SettingsWindow({
   onCustomWallpaperChange,
   onUpdateProfile,
   onChangePassword,
+  onDeleteAccount,
+  onCancelAccountDeletion,
   tags,
   onCreateTag,
   onUpdateTag,
@@ -205,7 +209,13 @@ export function SettingsWindow({
       <div ref={contentRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-app-bg/60 p-4">
         <h2 className="mb-3 text-lg font-semibold tracking-tight text-app-text">{tabs.find(item => item.id === tab)?.label}</h2>
           <div className="space-y-3" hidden={tab !== 'account'}>
-            <ProfileSettings user={user} onUpdateProfile={onUpdateProfile} onChangePassword={onChangePassword} />
+            <ProfileSettings
+              user={user}
+              onUpdateProfile={onUpdateProfile}
+              onChangePassword={onChangePassword}
+              onDeleteAccount={onDeleteAccount}
+              onCancelAccountDeletion={onCancelAccountDeletion}
+            />
 
             <Panel>
               <SectionTitle icon={Layers} title="Your archive" />
@@ -486,9 +496,9 @@ export function SettingsWindow({
             <Panel>
               <SectionTitle icon={Sparkles} title="Keyboard shortcuts" />
               <div className="mt-2 space-y-1">
-                <ShortcutRow keys="⌘ K" label="Spotlight search" />
+                <ShortcutRow keys={spotlightShortcutLabel} label="Spotlight search" />
                 <ShortcutRow keys={workspaceShortcuts.newSave.label} label="New save" />
-                <ShortcutRow keys="⌘ ," label="Settings" />
+                <ShortcutRow keys={settingsShortcutLabel} label="Settings" />
                 <ShortcutRow keys={workspaceShortcuts.closeWindow.label} label="Close active Arcivo window" />
                 <ShortcutRow keys="esc" label="Close Spotlight or Quick Look" />
               </div>

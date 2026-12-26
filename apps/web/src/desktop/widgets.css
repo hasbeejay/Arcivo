@@ -7,8 +7,8 @@
   --widget-accent: rgb(var(--app-accent));
   --widget-on-accent: rgb(var(--app-on-accent));
 
-  --widget-surface-a: rgba(255, 253, 249, 0.92);
-  --widget-surface-b: rgba(247, 242, 234, 0.86);
+  --widget-surface-a: rgba(248, 252, 255, 0.82);
+  --widget-surface-b: rgba(235, 242, 255, 0.62);
   --widget-border: rgba(42, 54, 59, 0.11);
   --widget-edge: rgba(255, 255, 255, 0.72);
   --widget-shadow:
@@ -47,8 +47,8 @@
   --widget-muted: rgb(var(--app-text) / 0.62);
   --widget-line: rgba(255, 255, 255, 0.1);
 
-  --widget-surface-a: rgba(48, 62, 68, 0.84);
-  --widget-surface-b: rgba(29, 39, 44, 0.88);
+  --widget-surface-a: rgba(49, 63, 85, 0.74);
+  --widget-surface-b: rgba(16, 26, 44, 0.66);
   --widget-border: rgba(255, 255, 255, 0.11);
   --widget-edge: rgba(255, 255, 255, 0.09);
   --widget-shadow:
@@ -85,7 +85,7 @@
 
 .desktop-widgets {
   position: absolute;
-  inset: 50px 16px 140px;
+  inset: 58px 16px 140px;
   pointer-events: none;
   z-index: 6;
   font-variant-numeric: tabular-nums;
@@ -159,7 +159,7 @@
   background: var(--widget-grip-bg);
   border: 1px solid var(--widget-grip-border);
   border-radius: 99px;
-  box-shadow: var(--widget-shadow);
+  box-shadow: inset 0 1px 1px #ffffff4d, inset 1px 0 1px #ffffff20, var(--widget-shadow);
   touch-action: none;
   cursor: grab;
   opacity: 0;
@@ -194,9 +194,9 @@
   border-radius: inherit;
   border: 1px solid var(--widget-border);
   background: linear-gradient(155deg, var(--widget-surface-a), var(--widget-surface-b));
-  box-shadow: var(--widget-shadow);
-  -webkit-backdrop-filter: blur(18px) saturate(125%);
-  backdrop-filter: blur(18px) saturate(125%);
+  box-shadow: inset 0 1px 1px #ffffff4d, inset 1px 0 1px #ffffff20, var(--widget-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(158%);
+  backdrop-filter: blur(24px) saturate(158%);
   color: var(--widget-ink);
   font: inherit;
   overflow: hidden;
@@ -620,7 +620,7 @@
   border-radius: 99px;
   background: var(--widget-surface-a);
   color: var(--widget-ink);
-  box-shadow: var(--widget-shadow);
+  box-shadow: inset 0 1px 1px #ffffff4d, inset 1px 0 1px #ffffff20, var(--widget-shadow);
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
   font-family: inherit;

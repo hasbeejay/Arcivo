@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 
 export type AccentId = 'raspberry' | 'sage' | 'caramel' | 'coral' | 'teal' | 'ink';
 export type AccentChoice = AccentId | `#${string}`;
-export type WallpaperId = 'aurora' | 'sage' | 'sunset' | 'dusk' | 'rose' | 'paper' | 'custom';
+export type WallpaperId = (typeof wallpapers)[number]['id'] | 'custom';
+
 
 export const widgetLabels = {
   clock: 'Clock', calendar: 'Calendar', weather: 'Weather', archive: 'Archive activity',
@@ -83,14 +84,12 @@ export const accentPresets: AccentPreset[] = [
   },
 ];
 
-export const wallpapers: { id: Exclude<WallpaperId, 'custom'>; name: string; description: string }[] = [
-  { id: 'aurora', name: 'Aurora', description: 'Sage, cream and coral light' },
-  { id: 'sage', name: 'Meadow', description: 'Quiet sage washes' },
-  { id: 'sunset', name: 'Sunset', description: 'Warm cream and coral' },
-  { id: 'dusk', name: 'Dusk', description: 'Deep teal evening' },
-  { id: 'rose', name: 'Rose', description: 'Soft raspberry haze' },
-  { id: 'paper', name: 'Paper', description: 'Minimal warm canvas' },
-];
+export const wallpapers = [
+  { id: 'fold', name: 'Arcivo Fold', image: '/wallpapers/fold.png' },
+  { id: 'summit', name: 'Alpenglow', image: '/wallpapers/summit.png' },
+  { id: 'tide', name: 'Pink Tide', image: '/wallpapers/tide.png' },
+  { id: 'valley', name: 'Wildflower', image: '/valley.png' },
+] as const;
 
 const ACCENT_KEY = 'arcivo-accent';
 const WALLPAPER_KEY = 'arcivo-wallpaper';
@@ -100,7 +99,7 @@ const defaultPreferences: DesktopPreferences = {
   folderStyle: 'Classic', folderOverrides: {}, widgetLayout: {},
   widgets: { clock: true, calendar: true, weather: true, archive: true },
   fahrenheit: false,
-  showGrid: true,
+  showGrid: false,
   dockSize: 'standard',
   magnifyDock: true,
   wallpaperFit: 'cover',
@@ -141,7 +140,7 @@ function readWallpaper(): WallpaperId {
   if (stored === 'custom' && readCustomWallpaper()) return 'custom';
   return wallpapers.some((wallpaper) => wallpaper.id === stored)
     ? (stored as WallpaperId)
-    : 'aurora';
+    : 'fold';
 }
 
 function readDesktopPreferences(): DesktopPreferences {
@@ -158,7 +157,7 @@ function readDesktopPreferences(): DesktopPreferences {
         archive: value?.widgets?.archive !== false,
       },
       fahrenheit: value?.fahrenheit === true,
-      showGrid: value?.showGrid !== false,
+      showGrid: value?.showGrid === true,
       dockSize: value?.dockSize === 'compact' ? 'compact' : 'standard',
       magnifyDock: value?.magnifyDock !== false,
       wallpaperFit: value?.wallpaperFit === 'contain' ? 'contain' : 'cover',
@@ -253,7 +252,7 @@ export function useAppearance(isDark: boolean) {
   const setWallpaper = useCallback((next: WallpaperId) => setWallpaperState(next), []);
   const setCustomWallpaper = useCallback((dataUrl: string | null) => {
     setCustomWallpaperState(dataUrl);
-    setWallpaperState((current) => dataUrl ? 'custom' : current === 'custom' ? 'aurora' : current);
+    setWallpaperState((current) => dataUrl ? 'custom' : current === 'custom' ? 'fold' : current);
     try {
       if (dataUrl) {
         localStorage.setItem(CUSTOM_WALLPAPER_KEY, dataUrl);

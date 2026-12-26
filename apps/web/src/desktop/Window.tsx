@@ -51,7 +51,8 @@ export function Window({
   const frameRef = useRef(0);
   const prefersReducedMotion = useReducedMotion();
   const backgrounded = compact && !active && !minimized;
-  const inactive = minimized || backgrounded || !!tile;
+  // The modal overview already makes the rest of the document inert.
+  const inactive = minimized || backgrounded;
 
   useLayoutEffect(() => {
     if (sectionRef.current) sectionRef.current.inert = inactive;

@@ -6,8 +6,40 @@ export interface User {
   fullName: string;
   username?: string | null;
   avatarUrl?: string | null;
+  age?: number | null;
+  occupation?: string | null;
+  bio?: string | null;
+  location?: string | null;
+  website?: string | null;
+  deletionScheduledFor?: string | null;
   emailVerified?: boolean;
   createdAt: string;
+}
+
+export interface RegisterInput {
+  username: string;
+  password: string;
+  age: number;
+  occupation: string;
+}
+
+export interface UpdateProfileInput {
+  fullName?: string;
+  username?: string;
+  avatarUrl?: string | null;
+  age?: number | null;
+  occupation?: string | null;
+  bio?: string | null;
+  location?: string | null;
+  website?: string | null;
+}
+
+export interface UsernameAvailability {
+  username: string;
+  valid: boolean;
+  available: boolean;
+  email: string | null;
+  suggestions: string[];
 }
 
 export interface Tag {

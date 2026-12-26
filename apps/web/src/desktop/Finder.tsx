@@ -9,6 +9,7 @@ import { useContext, startTransition, useEffect, useLayoutEffect, useMemo, useRe
 import {
   AlertCircle,
   Check,
+  ChevronDown,
   Clock,
   Folder as FolderIcon,
   FolderPlus,
@@ -1044,13 +1045,16 @@ export function Finder({
               value={sort}
               onChange={(event) => setSort(event.target.value as SortMode)}
               aria-label={isNotes ? 'Sort notes' : 'Sort saves'}
-              className="appearance-none rounded-lg border border-app-border/10 bg-app-card/50 py-1.5 pl-2.5 pr-7 text-[11px] font-semibold text-app-muted outline-none">
+              className="cursor-pointer appearance-none rounded-lg border border-app-border/10 bg-app-card/50 py-1.5 pl-2.5 pr-7 text-[11px] font-semibold text-app-muted outline-none">
               {!isNotes && hasSearch && <option value="relevance">Relevance</option>}
               <option value="newest">Newest</option>
               <option value="oldest">Oldest</option>
               <option value="title">Title</option>
             </select>
-            <Clock className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-app-subtle" />
+            <ChevronDown
+              aria-hidden="true"
+              className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-app-subtle"
+            />
           </div>
 
           <button

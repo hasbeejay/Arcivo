@@ -6,11 +6,9 @@ import type { FinderLocation } from './types';
 interface DesktopIconsProps {
   showWidgets: boolean;
   folders: WorkspaceFolder[];
-  counts: { all: number; liked: number; recent: number; notes: number };
   folderCounts: Record<string, number>;
   layoutCommand?: { kind: 'sort' | 'reset'; seq: number } | null;
   onOpenFinder: (location: FinderLocation) => void;
-  onOpenNotes: () => void;
   onMoveResource: (resourceId: string, folderId: string) => void;
   onDesktopContextMenu: (event: React.MouseEvent) => void;
   onSummarizeFolder: (folder: WorkspaceFolder) => void;
@@ -131,11 +129,9 @@ function buildGridPositions(
 export function DesktopIcons({
   showWidgets,
   folders,
-  counts,
   folderCounts,
   layoutCommand,
   onOpenFinder,
-  onOpenNotes,
   onMoveResource,
   onDesktopContextMenu,
   onFolderContextMenu,
@@ -180,47 +176,35 @@ export function DesktopIcons({
   }, [cancelSummary]);
 
   const items: DesktopItem[] = useMemo(
-    () => [
-      {
-        id: 'smart-all',
-        label: 'All Saves',
-        count: counts.all,
-        icon: 'finder',
-        open: () => onOpenFinder({ type: 'smart', id: 'all' }),
-      },
-      {
-        id: 'smart-liked',
-        label: 'Liked',
-        count: counts.liked,
-        icon: 'liked',
-        open: () => onOpenFinder({ type: 'smart', id: 'liked' }),
-      },
-      {
-        id: 'smart-recent',
-        label: 'Recent',
-        count: counts.recent,
-        icon: 'recent',
-        open: () => onOpenFinder({ type: 'smart', id: 'recent' }),
-      },
-      {
-        id: 'smart-notes',
-        label: 'Notes',
-        count: counts.notes,
-        icon: 'notes',
-        open: onOpenNotes,
-      },
-      ...folders.map<DesktopItem>((folder) => ({
+    () =>
+      folders.map<DesktopItem>((folder) => ({
         id: `folder-${folder.id}`,
         label: folder.name,
         count: folderCounts[folder.id] ?? 0,
         folderColor: folder.color,
         open: () => onOpenFinder({ type: 'folder', id: folder.id }),
       })),
-    ],
-    [counts, folderCounts, folders, onOpenFinder, onOpenNotes],
+    [folderCounts, folders, onOpenFinder],
   );
 
   const visibleItems = items;
+
+  // Drop persisted positions for items that no longer exist, such as old built-in smart folders.
+  useEffect(() => {
+    setPositions((current) => {
+      const validIds = new Set(items.map((item) => item.id));
+      const next = Object.fromEntries(
+        Object.entries(current).filter(([id]) => validIds.has(id)),
+      );
+      if (Object.keys(next).length === Object.keys(current).length) return current;
+      persistPositions(next);
+      if (Object.keys(next).length === 0 && layoutMode === 'custom') {
+        setLayoutMode('default');
+        persistSortedLayout(false);
+      }
+      return next;
+    });
+  }, [items, layoutMode]);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -388,6 +372,7 @@ export function DesktopIcons({
   return (
     <div
       ref={containerRef}
+      data-desktop-surface
       aria-label="Desktop items"
       style={showWidgets ? { left: 'calc(var(--widget-width) + 32px)' } : undefined}
       onClick={(event) => {

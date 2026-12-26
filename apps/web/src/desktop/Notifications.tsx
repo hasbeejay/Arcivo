@@ -1,6 +1,7 @@
 import { useState, useEffect, useId, useRef, forwardRef, useImperativeHandle } from 'react';
 import { Bell, CheckCircle2, AlertCircle, Moon, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { MENUBAR_HEIGHT } from './types';
 
 type Notice = {
   id: string;
@@ -161,7 +162,8 @@ export const Notifications = forwardRef<
         {open && (
           <motion.div
             key="center"
-            className="fixed inset-x-0 bottom-0 top-[30px] z-[75] bg-black/10"
+            className="fixed inset-x-0 bottom-0 z-[75] bg-black/10"
+            style={{ top: MENUBAR_HEIGHT }}
             onPointerDown={(e) => {
               if (e.target === e.currentTarget) close();
             }}
