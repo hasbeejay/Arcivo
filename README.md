@@ -32,7 +32,8 @@ Arcivo is a full-stack personal internet archive and knowledge workspace. After 
 - **Live preview & metadata refresh:** `POST /resources/preview` previews fetched metadata in the web Save modal and the extension popup before saving; `POST /resources/:id/refresh-metadata` re-fetches metadata for an existing archive item from the resource drawer.
 - **Appearance & account:** light/dark theme, hue/preset accents, wallpapers + custom wallpaper upload, reduced-motion support, profile name/username/avatar upload, password change, account dropdown with Log Out.
 - **Notes app:** standalone markdown notes window with CRUD, plus notes attached to resources.
-- **Chrome extension (MV3):** username or legacy email sign-in, session storage, editable link field prefilled from the active tab, live metadata preview for pasted/current links (DOM extraction fallback via content script), folder + optional tags, save to the archive. Shared backend with the web app.
+- **Chrome extension v2.0 (MV3 companion):** the same Arcivo account in your toolbar. The popup has **Save**, **Library** and **Collections** tabs plus a full **Options** page. Save the active tab or any pasted link with live metadata preview, active-tab DOM hints, screenshot preview, folder, tags (0–10), an optional note and collections; queues saves offline and retries automatically when the API returns. Library search/filters (query, folder, type, favorites, sort), favorites toggle, resource detail editing (folder, tags, note, collections, metadata refresh, delete/restore), and collections browsing (including smart collections) all work from the popup. The background service worker adds quick save (`Alt+Shift+S`), context menus for pages/links/images/selections (selection → note), omnibox `arcivo <query or URL>`, badge/notifications and workspace sync. Username/email sign-in stores a 90-day extension token in `chrome.storage.local`.
+- **Extension download & install flow:** clicking **Download extension** on the home page (`#extension`), the signed-in desktop menu bar / **Arcivo → Get Chrome Extension**, or **Settings → Library & Sync** immediately downloads `arcivo-extension.zip` and opens a step-by-step install dialog (`Unzip → chrome://extensions → Developer mode → Load unpacked → sign in`). Home also offers **See install steps** without downloading, and the dialog has **Download again** plus a copy-address button. Chrome forbids websites from silently installing extensions, so the final **Load unpacked** click is a one-time user step in `chrome://extensions`; the zip has `manifest.json` at its root and is packaged by `npm run package:extension` into `apps/web/public/downloads/arcivo-extension.zip`.
 - **Demo account:** `demo@arcivo.app` / `Demo1234!` (also shows on the `/auth` page).
 
 ### Not Implemented (honest status)
@@ -70,21 +71,29 @@ Arcivo/
 │   │   └── test/                 # Vitest E2E specs (app, auth, resources, notes/profile, search-crud)
 │   │
 │   ├── web/                      # React 18 + Vite + Tailwind + Motion frontend
+│   │   ├── public/downloads/     # arcivo-extension.zip served at /downloads/arcivo-extension.zip
 │   │   └── src/
 │   │       ├── desktop/          # Desktop, Finder, SettingsWindow, NotesWindow, Dock, MenuBar, Window, Spotlight, ContextMenu
-│   │       ├── components/       # workspace ResourceCard/Drawer/SaveModal, auth, ui, welcome
+│   │       ├── components/       # workspace ResourceCard/Drawer/SaveModal, ExtensionInstall provider + dialog, auth, ui, welcome
 │   │       ├── data/             # workspace types/palette/labels
 │   │       ├── hooks/            # appearance, theme
 │   │       ├── lib/              # axios client + typed resource/folder/tag/collection/favorite/search calls
-│   │       ├── pages/            # WelcomePage, AuthPage
+│   │       ├── pages/            # WelcomePage (with #extension download band), AuthPage
 │   │       └── store/            # Zustand auth store
 │   │
-│   └── extension/                # Chrome Extension (Manifest V3)
+│   └── extension/                # Chrome Extension v2 (Manifest V3)
+│       ├── manifest.json         # source of truth; copied to public/manifest.json for Vite
+│       ├── public/               # manifest.json + icons/ (16/32/48/128)
+│       ├── scripts/package.mjs   # dependency-free zip packager → apps/web/public/downloads
 │       └── src/
-│           ├── background/       # service worker
-│           ├── content/          # content script bridge
-│           ├── popup/            # login + save UI
-│           └── lib/              # API client + chrome.storage session
+│           ├── background/       # service worker: quick save, context menus, omnibox, offline retry, badge, notifications
+│           ├── components/       # shared popup/options UI (TagEditor)
+│           ├── content/          # content script bridge (standalone, no imports)
+│           ├── popup/            # Popup shell + SaveTab, LibraryTab, ResourceDetail, CollectionsTab, LoginView
+│           ├── options/          # Options page (account, saving defaults, connection, tools & shortcuts, about)
+│           ├── lib/              # API client, chrome storage/session, metadata, theme, types
+│           ├── styles.css        # shared Tailwind styles for popup, options and extension pages
+│           └── ui.tsx            # shared React primitives
 │
 ├── docs/SPRINT_PLAN.md
 ├── docker-compose.yml            # PostgreSQL 16 (arcivo-postgres)
@@ -426,11 +435,20 @@ Open `http://localhost:5173`, go to **Open workspace** / `/auth`, and sign in or
 
 > **Google Sign-In setup (optional):** create a Web OAuth client ID at Google Cloud Console, add `http://localhost` and the exact web origins you use (e.g. `http://localhost:5173` and `http://localhost:5174`) as authorized JavaScript origins, and set the same client ID in `apps/api/.env` (`GOOGLE_CLIENT_ID`) and `apps/web/.env` (`VITE_GOOGLE_CLIENT_ID`). Restart both servers.
 
-### 7. Load the Chrome Extension
-1. Build: `npm run build --workspace=apps/extension`.
+### 7. Install the Chrome Extension
+**From the web app (recommended):** start the API and web dev server, then open `http://localhost:5173`. Click **Download extension** on the home page (or sign in and use **Get extension** in the menu bar, **Arcivo → Get Chrome Extension**, or **Settings → Library & Sync → Download extension**). The browser downloads `arcivo-extension.zip` immediately and opens a five-step install dialog. Unzip the download, visit `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, choose the extracted `arcivo-extension` folder (which contains `manifest.json`), pin Arcivo, and sign in with the same account as your workspace.
+
+**From source / for development:**
+1. Build: `npm run build:extension` (or `npm run package:extension` to also refresh the zip served by the web app).
 2. Open `chrome://extensions`, enable **Developer mode**.
 3. **Load unpacked** → select `apps/extension/dist`.
-4. The popup signs in with username and password or an existing email login, stores a 90-day extension token in `chrome.storage.local`, and pre-fills the active tab's URL. Users can paste/edit **any** http(s) link, preview fetched metadata (title, description, thumbnail, source, author, duration), pick a folder and optional tags, and save it to the archive; the content script supplies DOM metadata fallback for the active tab. The API must be reachable at `http://localhost:4000` (adjust `host_permissions` for deployed API URLs).
+4. Reload the unpacked extension and any already-open source tabs after rebuilding.
+
+The extension signs in with username and password or an existing email login, stores a 90-day extension token in `chrome.storage.local`, and pre-fills the active tab's URL. Users can paste/edit **any** http(s) link, preview fetched metadata (title, description, thumbnail, source, author, duration), capture the visible tab as a preview screenshot, choose a folder, up to 10 tags, an optional note and collections, and save it to the archive. The content script supplies DOM metadata fallback for the active tab. Quick save (`Alt+Shift+S`), right-click context menus (archive page, link, image link, or selection as a note), `arcivo <query>` in the address bar, and **Options** extend the popup. The API must be reachable at `http://localhost:4000` by default (change **Connection settings** in Options, or adjust `host_permissions` for deployed API URLs).
+
+**Offline behavior:** if the API cannot be reached, saves are queued in `chrome.storage.local` (Library shows a pending badge) and retried by the background worker via `RETRY_PENDING`/a 5-minute alarm; the queue count is available from Options. Duplicate links return a clear “already archived” result instead of creating a second copy.
+
+**Packaging:** `npm run package:extension` runs the extension build (`tsc && vite build`) and then `apps/extension/scripts/package.mjs`, which writes `apps/web/public/downloads/arcivo-extension.zip` using only Node built-ins (no system `zip` needed). Vite serves/copies it to `/downloads/arcivo-extension.zip`; the root `npm run build` runs `build:api → package:extension → build:web` so the served zip matches the built extension.
 
 ---
 
@@ -449,17 +467,30 @@ npm test --workspace=apps/api
 # API E2E tests (requires Docker PostgreSQL running)
 npm run test:e2e --workspace=apps/api
 
-# Builds
-npm run build --workspace=apps/api
-npm run build --workspace=apps/web
-npm run build --workspace=apps/extension
+# Web unit tests (reminders)
+node --test apps/web/test/reminders.test.mjs
+
+# Type-checked production builds
+npm run build:api
+npm run build:web
+npm run build:extension
+
+# Extension build + package into apps/web/public/downloads/arcivo-extension.zip
+npm run package:extension
+
+# Verify the packaged zip
+unzip -t apps/web/public/downloads/arcivo-extension.zip
 ```
 
 Current verified status:
-- **Unit:** 19/19 passing (`src/app.controller.spec.ts`, `src/modules/scraper/scraper.service.spec.ts`) — ISBN/duration/URL helpers, OG/JSON-LD/Spotify/X parsers, YouTube oEmbed + keyed Data API, Spotify, GitHub, X, book adapters, fallback.
-- **E2E:** 55/55 passing (`test/app.e2e-spec.ts`, `auth.e2e-spec.ts`, `resources.e2e-spec.ts`, `notes-profile.e2e-spec.ts`, `search-crud.e2e-spec.ts`), including ranked search, tag/folder/type/favorite/limit filters, search endpoint notes, tags/collections/favorites CRUD, universal metadata preview, page metadata hints, Music preview/filter/search, resource metadata refresh ownership, and DTO validation.
+- **API unit:** 48/48 passing (`src/app.controller.spec.ts`, `src/modules/scraper/scraper.service.spec.ts`).
+- **API E2E:** 75/75 passing (`test/app.e2e-spec.ts`, `auth.e2e-spec.ts`, `resources.e2e-spec.ts`, `notes-profile.e2e-spec.ts`, `search-crud.e2e-spec.ts`), including ranked search, tag/folder/type/favorite/limit filters, search endpoint notes, tags/collections/favorites CRUD, universal metadata preview, page metadata hints, Music preview/filter/search, resource metadata refresh ownership, and DTO validation.
+- **Web:** `node --test apps/web/test/reminders.test.mjs` passes (4/4); `npm run build:web` (`tsc -b && vite build`) passes and emits `dist/downloads/arcivo-extension.zip`.
+- **Extension:** `npm run package:extension` passes (`tsc && vite build` + zip 14 files, manifest at zip root, `unzip -t` clean; standalone `content.js` has no imports).
+- **Chrome extension v2 headless E2E:** popup sign-in, session storage, tabs/options render, background `PING → PONG`; offline save queued (`pending:1`) → `RETRY_PENDING` saved (`attempted:1, saved:1, remaining:0`), duplicate detected, badge `2` in `#E84A5F`, zero service-worker exceptions.
+- **Web download/install UI headless E2E:** home `#extension` section renders; home **Download extension** downloads `arcivo-extension.zip` and opens the install dialog; Escape closes; **See install steps** opens the dialog without another download; signed-in `/app` shows **Get extension** and **Arcivo → Get Chrome Extension**, both download and open the dialog; **Settings → Library & Sync** shows the v2.0 · MV3 panel with inline steps and working **Download extension** / **Install instructions** / **Sync now**.
 - **Live metadata check:** demo login and `POST /resources/preview` verified against live YouTube, Spotify, GitHub, X, Open Library, generic page and Instagram fallback URLs.
-- **UI:** headless Chrome verification of server search, filters, tags CRUD, collections CRUD, drag-add/remove, context-menu rename/delete, Settings → Tags, and zero console errors (run for the search/CRUD milestone); Save modal live preview and Music/rich metadata rendering were built and type-checked.
+- **Earlier UI milestone:** headless Chrome verification of server search, filters, tags CRUD, collections CRUD, drag-add/remove, context-menu rename/delete, Settings → Tags, zero console errors; Save modal live preview and Music/rich metadata rendering.
 
 ---
 
@@ -467,8 +498,8 @@ Current verified status:
 
 - **Database:** hosted PostgreSQL (Neon/Supabase); run `prisma migrate deploy` during release.
 - **API:** containerized NestJS on Render/Railway; set `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `CLIENT_URL`, and optional integration keys.
-- **Web:** Vercel/static build of `apps/web/dist`; point `VITE_API_URL` at the deployed API origin.
-- **Extension:** rebuild with the production `VITE_API_URL` and update `host_permissions` in `apps/extension/manifest.json`.
+- **Web:** Vercel/static build of `apps/web/dist`; point `VITE_API_URL` at the deployed API origin. `npm run build` (or `package:extension` before `build:web`) regenerates `apps/web/public/downloads/arcivo-extension.zip` so the download link stays current.
+- **Extension:** rebuild with the production `VITE_API_URL` and update `host_permissions` in `apps/extension/manifest.json` (and `public/manifest.json`), then run `npm run package:extension`. Chrome does not allow a web page to install an extension silently; users download the zip and complete the one-time **Load unpacked** step in `chrome://extensions`. Publishing to the Chrome Web Store would remove that step in the future.
 
 ---
 

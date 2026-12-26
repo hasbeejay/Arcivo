@@ -1,7 +1,7 @@
 # Arcivo — Full Chat Context & Handoff
 
-> **Document purpose:** Complete context of the Arcivo build conversation from the original project objective through the final universal-link-metadata delivery and this handoff request.  
-> **Last updated:** December 21, 2026  
+> **Document purpose:** Complete context of the Arcivo build conversation from the original project objective through the final universal-link-metadata delivery, the extension v2 companion work, and the web download/install flow.  
+> **Last updated:** December 26, 2026  
 > **Repository:** `/Users/hasbeejay/Desktop/Semester Projects/Arcivo`  
 > **Branch:** `main`
 
@@ -478,3 +478,58 @@ Final user request:
 > "now write a full cintext of this chat in a file and keep the file in main directory, full conetxt from start to this end"
 
 Action taken: created `CHAT_CONTEXT.md` in the repository root with the full available conversation context, implementation details, verification results, file inventory, limitations and handoff instructions. Earlier earlier-conversation details are reconstructed from the conversation checkpoint plus the visible continuation; no additional hidden conversation content is assumed.
+
+---
+
+## 12. Follow-Up Work (December 26, 2026) — Extension v2 & Web Download/Install Flow
+
+### User requests
+1. Expand the Chrome extension into a full-featured Arcivo companion (Save, Library, Collections, settings, offline queue, quick save, etc.).
+2. Add extension download + instructions on the main home page, the signed-in app page, and Settings, so clicking downloads the extension and attaches it to Chrome.
+
+### What shipped
+
+#### Extension v2.0.0 (`apps/extension`)
+- **Popup shell (`src/popup/Popup.tsx`)** with header, account/sync controls, workspace refresh, “open in window”, Options button, and tabs **Save / Library / Collections**.
+- **SaveTab (`src/popup/SaveTab.tsx`)**: active tab or pasted link, live metadata preview (`POST /resources/preview`), active-tab DOM hints, optional visible-tab screenshot preview (compressed data URL), folder select/create, up to 10 tags, optional note, collection picker, duplicate warning, success state with library/workspace links, offline queue feedback, reset.
+- **LibraryTab (`src/popup/LibraryTab.tsx`)**: debounced server search (query, folder, type, favorites only, sort), load-more pagination, favorite toggle, resource cards, pending offline banner/retry, empty states, opens ResourceDetail.
+- **ResourceDetail (`src/popup/ResourceDetail.tsx`)**: preview/favicon, favorite, open original/delete/restore confirm, edit folder/tags/note, metadata refresh, collection membership add/remove, unsaved-change tracking, notices.
+- **CollectionsTab (`src/popup/CollectionsTab.tsx`)**: create/delete collections, smart-collection handling (rules-editable only in workspace), item previews with thumbnails, remove items, empty states.
+- **Options page (`options.html`, `src/options/Options.tsx`)**: account/sign-out, queued-save count + retry, saving defaults (folder, default tags, auto-screenshot, notifications), connection settings (API/workspace URL with custom-origin permission request), tools (save all open tabs up to 60, retry queued saves), shortcuts reference, about.
+- **Background service worker (`src/background/service-worker.ts`)**: `PING`, `ARCHIVE_SAVED` workspace sync, badge count/color (`#E84A5F`), notifications, context menus (archive page / link / image link / save selection as note), `quick-save-page` command (`Alt+Shift+S`), omnibox keyword `arcivo` (search + URL save), bulk tab save, offline pending retry via alarm, `GET_PENDING_COUNT`, `RETRY_PENDING`, `SAVE_ALL_TABS`, `clearSession` on 401/403.
+- **Content script (`src/content/content.ts`)**: standalone (no imports/exports), DOM metadata extraction + selection bridge.
+- **Shared modules**: `src/lib/{api,browser,config,metadata,storage,theme,types}.ts`, `src/components/TagEditor.tsx`, `src/styles.css` (shared Tailwind for popup/options/full mode), `src/ui.tsx`.
+- **Manifest v2.0.0**: permissions `activeTab`, `storage`, `tabs`, `contextMenus`, `notifications`, `alarms`; host permissions `localhost:4000`/`127.0.0.1:4000`, optional `http://*/*` + `https://*/*`; module service worker `assets/background.js`; commands + omnibox + options page; icons in `public/icons/`; `manifest.json` and `public/manifest.json` identical.
+- **Vite multi-entry**: popup, options, background, content; shared chunks; manifest copied from `public/`.
+
+#### Web download & install UX (`apps/web`)
+- **Downloadable package**: `apps/extension/scripts/package.mjs` (dependency-free Node zip writer) produces `apps/web/public/downloads/arcivo-extension.zip` (14 files, ~113.6 KB, `manifest.json` at root). Extension script `"package"`; root scripts `"package:extension"` and updated `"build"` (`build:api → package:extension → build:web`).
+- **`src/components/ExtensionInstall.tsx`**: exports `triggerExtensionDownload`, `ExtensionInstallProvider`, `useExtensionInstall` (`downloadAndShow`, `showInstructions({ downloaded })`), and an accessible portal dialog with 5 steps (Unzip → Open `chrome://extensions` → Developer mode → Load unpacked → Sign in), copy-address button, “Download started” / fresh-download banners, security note (Chrome forbids silent installs), sticky footer with **Download again** / **Done**, Escape + backdrop close, body scroll lock, focus restore.
+- **`src/Root.tsx`**: wraps router/routes in `ExtensionInstallProvider`.
+- **Home page (`src/pages/WelcomePage.tsx` + `public.css`)**: nav link **Extension**; `#extension` band with **Download extension** (downloads + opens dialog), **See install steps** (dialog only), feature bullets, 3-step install card, disclaimer; responsive light/dark styles.
+- **Signed-in desktop (`src/desktop/MenuBar.tsx`)**: toolbar **Get extension** button (icon + label at `lg`) and **Arcivo → Get Chrome Extension** menu item — both call `downloadAndShow()`.
+- **Settings (`src/desktop/SettingsWindow.tsx`, Library & Sync)**: replaced old `Live` panel with Chrome extension panel — v2.0 · MV3 badge, description, 3 inline steps, **Download extension**, **Install instructions**, **Sync now**.
+
+### Verification (Dec 26, 2026)
+- `npm run package:extension`: extension `tsc && vite build` passed (popup 74.07 kB, options 25.05 kB, background 12.72 kB, content 7.00 kB, shared styles/metadata); zip 14 files (113.6 KB), `unzip -t` clean, manifest at root, zip manifest SHA-256 matches `apps/extension/manifest.json`; `dist/assets/content.js` standalone with no imports/exports.
+- `npm run build:web`: `tsc -b && vite build` passed; `dist/downloads/arcivo-extension.zip` emitted; served zip SHA-256 matched package file; `curl /downloads/arcivo-extension.zip` → `200`, `application/zip`.
+- Extension headless Chrome E2E (port 9333, profile `arcivo-chrome-ext-e2e`, extension loaded via CDP `Extensions.loadUnpacked`): popup sign-in session stored; popup tabs + Save form render; background `PING → {"status":"PONG","version":"2.0.0"}`; offline save to unreachable API queued (`pending:1`) then `RETRY_PENDING` saved (`attempted:1, saved:1, remaining:0`); duplicate returned `status:"duplicate"`; badge text `2`, color `[232,74,95]`; no SW exceptions.
+- Web headless Chrome E2E (port 9334): home nav/section render; home **Download extension** downloaded `arcivo-extension.zip` and opened dialog; Escape closed; **See install steps** opened dialog without extra download; logged in as `exttester26@arcivo.app`, `/app` showed **Get extension** button, menu items include **Get Chrome Extension**, both download+open dialog; Settings → Library & Sync shows panel with steps; settings **Download extension** downloaded and opened dialog.
+- `npm test --workspace=apps/api`: 48/48 passing.
+- `npm run test:e2e --workspace=apps/api`: 75/75 passing (a first run had 5 transient failures; a clean rerun passed all 75).
+- `node --test apps/web/test/reminders.test.mjs`: 4/4 passing.
+- Note: test helper scripts (`cdp.mjs`, `test5.mjs`, `test6.mjs`, `test-web-ext.mjs`) live in the OS temp directory, not in the repo; test user `exttester26@arcivo.app` / `Password123!` exists in local DB with an extra `Offline Queue Test` save from background E2E.
+
+### Git state at end of Dec 26 work
+- Commit `29dd212 Expand extension into a full archive companion` contains the extension v2 code, `package.mjs`, extension v2 manifest/icons, web `ExtensionInstall.tsx`, `Root.tsx`, `WelcomePage.tsx`, `public.css`, `MenuBar.tsx`, `SettingsWindow.tsx`, `package.json` scripts and the generated zip.
+- Subsequent uncommitted edits: popup cleanup (`SaveTab.tsx`, `LibraryTab.tsx`, `ResourceDetail.tsx`, `CollectionsTab.tsx`), sticky modal footer in `ExtensionInstall.tsx`, regenerated `arcivo-extension.zip`, and docs updates (`README.md`, `docs/SPRINT_PLAN.md`, `CHAT_CONTEXT.md`).
+- **Important limitation:** Chrome does not let a website install an extension silently. The web buttons download the zip and show instructions; the user must complete the one-time **Load unpacked** step in `chrome://extensions` (or the extension would need to be published on the Chrome Web Store).
+
+### Commands to know
+```bash
+npm run package:extension   # build extension + regenerate apps/web/public/downloads/arcivo-extension.zip
+npm run build:extension     # tsc && vite build only
+npm run build:web           # tsc -b && vite build (copies public/downloads into dist)
+npm run build               # build:api → package:extension → build:web
+node --test apps/web/test/reminders.test.mjs
+```

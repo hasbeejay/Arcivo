@@ -136,6 +136,11 @@ This document completes **Section 11 (Iteration / Sprint Plan)** of the Arcivo p
 | API unit tests for metadata helpers, OG/JSON-LD/Spotify/X parsers, YouTube (oEmbed + keyed Data API), Spotify, GitHub, X, Open Library → Google Books fallback and URL fallback | Haseeb Jalil | ✅ 18 unit tests passing |
 | API E2E suites: app, auth, resources/folders, notes/profile, and `search-crud.e2e-spec.ts` (incl. preview/refresh, metadata hints, Music, validation, ownership) | Haseeb Jalil, Sharuf Khan | ✅ 54 E2E tests passing |
 | Web production build (`tsc -b && vite build`), API build (`nest build`) and extension build (`tsc && vite build`) | Taimur Sajid, Haseeb Jalil, Sharuf Khan | ✅ Passing |
+| Extension package script (`npm run package:extension` → dependency-free zip at `apps/web/public/downloads/arcivo-extension.zip`, manifest at root), wired into root `npm run build` (`build:api → package:extension → build:web`) | Haseeb Jalil, Sharuf Khan | ✅ Done |
+| Extension v2 companion: popup **Save / Library / Collections** tabs, full **Options** page, live search/filters, favorites, resource detail editing, metadata refresh, collections (incl. smart collections), screenshot preview, tag editor, context menus, `Alt+Shift+S` quick save, `arcivo` omnibox, badge/notifications, offline queue + background retry, workspace sync, icons v2.0.0 | Sharuf Khan, Haseeb Jalil | ✅ Done |
+| Web extension download & install UX: shared `ExtensionInstallProvider` / dialog (5-step instructions, copy `chrome://extensions`, Download again, Escape/backdrop close), home page `#extension` band, signed-in menu bar **Get extension** + **Arcivo → Get Chrome Extension**, **Settings → Library & Sync** panel with inline steps and buttons | Haseeb Jalil, Taimur Sajid | ✅ Done |
+| Headless Chrome verification of extension v2 (popup sign-in, tabs/options, background `PING`, offline queue/retry, duplicate, badge) and web download/install flows (home, `/app`, Settings) | Haseeb Jalil | ✅ Done |
+| Web reminders unit tests (`node --test apps/web/test/reminders.test.mjs`) | Taimur Sajid | ✅ 4/4 passing |
 | Headless Chrome verification of search, filters, tags CRUD, collections CRUD, drag-to-add, remove item, context-menu rename/delete, clean console | Taimur Sajid | ✅ Done (search/CRUD milestone) |
 | Live API metadata verification against YouTube, Spotify, GitHub, X, Open Library, generic pages and fallback links | Haseeb Jalil | ✅ Done |
 | README rewrite to match the real endpoints, schema, scripts, universal metadata flow and limitations | All members | ✅ Done |
@@ -143,6 +148,26 @@ This document completes **Section 11 (Iteration / Sprint Plan)** of the Arcivo p
 | Regression checks: demo login, light/dark, compact layout, reduced motion, extension sync | All members | ✅ Verified |
 
 **Sprint demo:** `npm test --workspace=apps/api`, `npm run test:e2e --workspace=apps/api`, `npm run build`, and a live workspace walkthrough.
+
+---
+
+### Post-Sprint Extension v2 & Download Experience (Dec 2026)
+**Goal:** Make the Chrome companion a complete Arcivo surface and give every user an obvious way to install it.
+
+| Deliverable | Owner | Status |
+| :--- | :--- | :--- |
+| Extension v2.0.0 MV3 manifest: shared popup/options styles, standalone content script, module service worker, icons, `Alt+Shift+S` quick save command, `arcivo` omnibox keyword, optional `http(s)` host permissions for custom APIs | Sharuf Khan, Haseeb Jalil | ✅ Done |
+| Popup **Save** tab: active tab / pasted link, live metadata preview, DOM hints, screenshot preview, folder create/select, up to 10 tags, optional note, collection picker, offline queue feedback, duplicate warning | Sharuf Khan | ✅ Done |
+| Popup **Library** tab: server search (query, folder, type, favorites, sort), infinite "load more", favorite toggle, resource detail drawer/editor (folder, tags, note, collections, refresh metadata, delete), pending offline count + retry | Sharuf Khan | ✅ Done |
+| Popup **Collections** tab: collection list/create/delete, smart-collection badge, item previews, remove items | Sharuf Khan | ✅ Done |
+| **Options** page (`options.html`, opens in a tab): account/sign-out, queued save count, saving defaults (folder, tags, auto-screenshot, notifications), connection settings (API + workspace URL, permission request), tools (save all open tabs, retry queued saves), shortcuts reference, about | Sharuf Khan | ✅ Done |
+| Background service worker in `src/background/service-worker.ts`: `ARCHIVE_SAVED` workspace sync, badge count/color, notifications, context menus (page/link/image/selection note), quick save command, omnibox search/URL save, pending retries via alarm, `PING`/`GET_PENDING_COUNT`/`RETRY_PENDING`/`SAVE_ALL_TABS` messages | Sharuf Khan, Haseeb Jalil | ✅ Done |
+| Web `ExtensionInstall` provider + accessible dialog: triggers `arcivo-extension.zip` download and opens install instructions; `showInstructions` opens without re-downloading; sticky footer with **Download again** / **Done**; copy `chrome://extensions`; Escape, backdrop and focus restore | Haseeb Jalil | ✅ Done |
+| Entry points: home page nav **Extension** + `#extension` band with direct download / **See install steps** / inline 3-step card; signed-in `MenuBar` toolbar **Get extension** button and **Arcivo → Get Chrome Extension** menu item; **Settings → Library & Sync** Chrome extension panel with v2.0 · MV3 badge, inline steps, **Download extension**, **Install instructions**, **Sync now** | Haseeb Jalil, Taimur Sajid | ✅ Done |
+| Packaging: `apps/extension/scripts/package.mjs` (Node built-ins deflate/CRC32, UTF-8 names, skips `.DS_Store`, stores incompressible files) + root `package:extension` and updated `build` order | Haseeb Jalil | ✅ Done |
+| Verification: extension build + zip integrity (`unzip -t`, 14 files, manifest at root, ~113.7 KB); headless Chrome extension E2E (login, `PING`, offline queue → retry, duplicate, badge color `#E84A5F`); headless web E2E (home, `/app`, Settings, modal Escape/backdrop, no extra download from steps); `npm run build:web` | Haseeb Jalil, Sharuf Khan | ✅ Passing |
+
+**Note on Chrome security:** a website cannot silently install a Chrome extension. The implemented flow downloads the zip immediately and explains the one-time `chrome://extensions` → **Developer mode** → **Load unpacked** step; the extension then signs in and syncs with the same account.
 
 ---
 
@@ -157,22 +182,33 @@ These items appeared in the original proposal but are intentionally **not** clai
 | Instagram / login-walled social metadata | Best-effort embed scrape + deterministic URL fallback; often no thumbnail/author due to login walls | Use the extension's active-tab DOM hints, or add a provider API/proxy if richer Instagram metadata is required. |
 | YouTube Data API v3 rich metadata (duration/description) | oEmbed + thumbnail live without a key; Data API is key-gated by `YOUTUBE_API_KEY` | Add `YOUTUBE_API_KEY` to `apps/api/.env` to enable duration/description fetch. |
 | Google Sign-In live | Implemented; returns 503 until configured | Create OAuth Web client ID and set `GOOGLE_CLIENT_ID` (API) and `VITE_GOOGLE_CLIENT_ID` (web). |
-| Extension automated E2E | Popup/content flow built and type-checked; API extension token sync verified | Add Playwright/puppeteer extension harness if required for submission. |
+| Extension automated E2E | Extension v2 popup/background/content/options built and type-checked; background offline queue/retry, duplicate handling, badge and popup sign-in verified with headless Chrome CDP scripts; web download/install flow verified end to end | Add a committed Playwright/Chrome extension harness if required for submission (current scripts live in temp, not in the repo). |
+| Chrome Web Store distribution | Download zip + one-time **Load unpacked** instructions implemented | Publish the built extension to the Chrome Web Store if a one-click install without Developer mode is desired; Chrome forbids silent website-initiated installs. |
 
 ---
 
 ## Test & Verification Commands
 
 ```bash
-# Unit tests (Vitest)
+# API unit tests (Vitest)
 npm test --workspace=apps/api
 
-# E2E tests (requires PostgreSQL via docker compose)
+# API E2E tests (requires PostgreSQL via docker compose)
 npm run test:e2e --workspace=apps/api
 
+# Web reminder unit tests
+node --test apps/web/test/reminders.test.mjs
+
 # Type-checked production builds
-npm run build --workspace=apps/api
-npm run build --workspace=apps/web
+npm run build:api
+npm run build:web
+npm run build:extension
+
+# Extension build + regenerate the downloadable zip
+npm run package:extension
+
+# Root build (api → package extension zip → web)
+npm run build
 ```
 
-At the close of Sprint 6 the suite reports **18 unit tests** and **54 E2E tests** passing (54 = app/auth/resources/folders + notes/profile/folder management + search/tags/collections/favorites + universal metadata preview/refresh/hints/Music/validation assertions).
+At the close of Sprint 6 the API suite reports **48 unit tests** and **75 E2E tests** passing; the web reminders suite reports **4/4**; `npm run package:extension` produces a valid 14-file zip (`unzip -t` clean) with `manifest.json` at the root, and all three production builds plus the web download/install and extension background flows were verified in headless Chrome.

@@ -555,7 +555,7 @@ export function CollectionsTab({
                     className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ring-white/10"
                     style={{ backgroundColor: `${accent}22`, color: accent }}
                   >
-                    <Layers className="h-4.5 w-4.5" aria-hidden="true" />
+                    <Layers className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">

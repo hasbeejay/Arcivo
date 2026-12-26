@@ -313,7 +313,7 @@ function ExtensionInstallDialog({
                 </p>
               </div>
 
-              <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="sticky bottom-0 -mx-5 -mb-5 mt-4 flex flex-col-reverse gap-2 border-t border-app-border/10 bg-app-panel/95 px-5 py-3.5 backdrop-blur sm:-mx-6 sm:-mb-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                 <button
                   type="button"
                   onClick={onDownload}

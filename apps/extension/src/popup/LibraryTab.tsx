@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ChevronLeft,
+  FileText,
+  Library,
+  Music2,
+  PlayCircle,
+  RotateCcw,
+  Search,
   Star,
   X,
 } from 'lucide-react';
@@ -25,7 +30,6 @@ import type {
 } from '../lib/types';
 import { EmptyState, ErrorBanner, Spinner, cx } from '../ui';
 import { ResourceDetail } from './ResourceDetail';
-import { FileText, Library, Music2, PlayCircle, RotateCcw, Search } from 'lucide-react';
 
 const PAGE_SIZE = 20;
 

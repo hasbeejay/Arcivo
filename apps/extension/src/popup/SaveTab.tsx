@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
   Camera,
@@ -39,11 +39,7 @@ import {
   normalizeUrlInput,
   sameUrl,
 } from '../lib/metadata';
-import {
-  enqueuePendingSave,
-  loadPendingSaves,
-  removePendingSave,
-} from '../lib/storage';
+import { enqueuePendingSave } from '../lib/storage';
 import { FOLDER_COLORS } from '../lib/theme';
 import type {
   ExtensionCollection,

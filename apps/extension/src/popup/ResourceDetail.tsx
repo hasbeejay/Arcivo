@@ -439,7 +439,7 @@ export function ResourceDetail({
           <div className="flex items-start gap-2.5 p-3">
             {!artwork && (
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-berry-600 to-brand-coral-500 text-white shadow-md shadow-brand-berry-950/40">
-                <ResourceTypeIcon resourceType={resource.resourceType} className="h-4.5 w-4.5" />
+                <ResourceTypeIcon resourceType={resource.resourceType} className="h-4 w-4" />
               </span>
             )}
             <div className="min-w-0 flex-1">
