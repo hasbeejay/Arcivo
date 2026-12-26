@@ -1,12 +1,14 @@
 import { SymbolIcon } from './SymbolIcon';
 import { ArcivoLogo } from '../components/ArcivoLogo';
+import { AppIcon } from './AppIcon';
 import { SetOverview } from './WindowOverview';
 import { type IconName } from './AppIcon';
-import { workspaceShortcuts } from './shortcuts';
-import { appNames } from './types';
+import { settingsShortcutLabel, spotlightShortcutLabel, workspaceShortcuts } from './shortcuts';
+import { appNames, MENUBAR_HEIGHT } from './types';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Bell,
+  ChevronDown,
   Trash2,
   LayoutGrid,
   Clock,
@@ -30,6 +32,13 @@ import type { DesktopApp, FinderLocation } from './types';
 
 type MenuId = 'arcivo' | 'file' | 'go' | 'account';
 
+interface MenuBarUser {
+  fullName: string;
+  email: string | null;
+  username?: string | null;
+  avatarUrl?: string | null;
+}
+
 interface MenuBarProps {
   activeApp: DesktopApp | null;
   activeTitle: string;
@@ -39,7 +48,7 @@ interface MenuBarProps {
   toggleCenter: () => void;
   isDark: boolean;
   folders: WorkspaceFolder[];
-  user: { fullName: string; email: string | null; username?: string | null; avatarUrl?: string | null } | null;
+  user: MenuBarUser | null;
   resourceCount: number;
   onOpenFinder: (location?: FinderLocation) => void;
   onOpenNotes: () => void;
@@ -63,6 +72,29 @@ function initialsOf(name: string): string {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? '')
     .join('');
+}
+
+function accountHandle(user: MenuBarUser | null): string {
+  return user?.email ?? (user?.username ? `@${user.username}` : 'Arcivo account');
+}
+
+function UserAvatar({ user, size = 26 }: { user: MenuBarUser | null; size?: number }) {
+  return (
+    <span
+      className="flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-brand-berry-500 to-brand-coral-400 text-app-on-accent shadow-sm ring-1 ring-white/30"
+      style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.36)) }}>
+      {user?.avatarUrl ? (
+        <img
+          src={user.avatarUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <span className="font-bold leading-none">{initialsOf(user?.fullName ?? 'Arcivo')}</span>
+      )}
+    </span>
+  );
 }
 
 export function MenuBar({
@@ -124,30 +156,90 @@ export function MenuBar({
   };
 
   const appLabel = activeApp ? appNames[activeApp] : 'Desktop';
+  const dateLabel = now.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+  const timeLabel = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
   return (
-    <header className="glass-panel absolute inset-x-0 top-0 z-[60] flex h-[30px] items-center gap-1 border-x-0 border-t-0 px-2 text-app-text shadow-sm">
-      <div ref={navRef} className="flex min-w-0 items-center gap-0.5">
-        <button
-          type="button"
-          onClick={() => setOpenMenu((current) => (current === 'arcivo' ? null : 'arcivo'))}
-          aria-label="Arcivo menu"
-          aria-expanded={openMenu === 'arcivo'}
-          className={`flex h-[22px] items-center gap-1.5 rounded-md px-1.5 transition-colors ${
-            openMenu === 'arcivo' ? 'bg-app-accent/15' : 'hover:bg-app-hover/10'
-          }`}>
-          <ArcivoLogo size={18} />
-          <span className="text-[11.5px] font-extrabold tracking-tight">Arcivo</span>
-        </button>
+    <header
+      style={{ height: MENUBAR_HEIGHT }}
+      className="desktop-menubar absolute inset-x-0 top-0 z-[60] flex items-center gap-2 px-2.5 text-app-text sm:px-3">
+      <div ref={navRef} className="flex min-w-0 items-center gap-1">
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpenMenu((current) => (current === 'arcivo' ? null : 'arcivo'))}
+            aria-label="Arcivo menu"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === 'arcivo'}
+            className={`group flex h-8 items-center gap-2 rounded-xl pl-1 pr-2 transition-all ${
+              openMenu === 'arcivo'
+                ? 'bg-app-card/75 text-app-text shadow-sm ring-1 ring-app-border/12'
+                : 'hover:bg-app-card/55'
+            }`}>
+            <ArcivoLogo size={22} />
+            <span className="text-[12.5px] font-extrabold tracking-tight">Arcivo</span>
+            <ChevronDown
+              className={`h-3 w-3 text-app-subtle transition-transform duration-150 ${
+                openMenu === 'arcivo' ? 'rotate-180 text-app-accent' : 'group-hover:text-app-text'
+              }`}
+            />
+          </button>
 
-        <span className="mx-1 hidden h-3 w-px bg-app-border/15 sm:block" />
-
-        <span className="hidden truncate text-[11.5px] font-bold text-app-text sm:block">
-          {appLabel}
-        </span>
+          {openMenu === 'arcivo' && (
+            <div
+              role="menu"
+              aria-label="Arcivo"
+              className="arcivo-menu absolute left-0 top-[calc(100%+8px)] w-[252px] overflow-hidden rounded-2xl border border-app-border/12 bg-app-panel/95 p-1.5 shadow-2xl backdrop-blur-xl">
+              <div className="flex items-center gap-2.5 rounded-xl bg-app-card/55 px-2.5 py-2">
+                <ArcivoLogo size={32} />
+                <div className="min-w-0">
+                  <p className="truncate text-[12px] font-bold leading-tight text-app-text">
+                    {user?.fullName ?? 'Arcivo'}
+                  </p>
+                  <p className="mt-0.5 truncate text-[9.5px] font-medium text-app-subtle">
+                    {resourceCount} {resourceCount === 1 ? 'save' : 'saves'} · {folders.length}{' '}
+                    {folders.length === 1 ? 'folder' : 'folders'}
+                  </p>
+                </div>
+              </div>
+              <MenuDivider />
+              <MenuItem
+                icon={Plus}
+                appIcon="new-save"
+                label="New Save"
+                shortcut={workspaceShortcuts.newSave.label}
+                onClick={() => run(onNewSave)}
+              />
+              <MenuItem icon={Trash2} label="Recycle Bin" onClick={() => run(onOpenBin)} />
+              <MenuItem icon={Layers} appIcon="arcivo" label="About Arcivo" onClick={() => run(onAbout)} />
+              <MenuDivider />
+              <MenuItem
+                icon={Settings}
+                appIcon="settings"
+                label="Settings…"
+                shortcut={settingsShortcutLabel}
+                onClick={() => run(onSettings)}
+              />
+              <MenuItem
+                icon={Search}
+                appIcon="spotlight"
+                label="Spotlight"
+                shortcut={spotlightShortcutLabel}
+                onClick={() => run(onSpotlight)}
+              />
+              <MenuDivider />
+              <MenuItem icon={LogOut} label="Log Out" danger onClick={() => run(onLogout)} />
+            </div>
+          )}
+        </div>
 
         {!compact && (
           <>
+            <span className="mx-0.5 h-4 w-px bg-app-border/15" />
             <MenuTrigger
               label="File"
               open={openMenu === 'file'}
@@ -158,7 +250,7 @@ export function MenuBar({
                 icon={Search}
                 appIcon="spotlight"
                 label="Spotlight Search"
-                shortcut="⌘K"
+                shortcut={spotlightShortcutLabel}
                 onClick={() => run(onSpotlight)}
               />
               <MenuDivider />
@@ -167,7 +259,7 @@ export function MenuBar({
                 icon={Settings}
                 appIcon="settings"
                 label="Settings…"
-                shortcut="⌘,"
+                shortcut={settingsShortcutLabel}
                 onClick={() => run(onSettings)}
               />
               <MenuDivider />
@@ -222,96 +314,139 @@ export function MenuBar({
           </>
         )}
 
-        {openMenu === 'arcivo' && (
-          <div className="absolute left-2 top-[31px] min-w-[212px] rounded-xl border border-app-border/12 bg-app-panel p-1 shadow-2xl">
-            <div className="px-2.5 pb-1.5 pt-1">
-              <p className="text-[11px] font-bold text-app-text">{user?.fullName ?? 'Arcivo'}</p>
-              <p className="truncate text-[9.5px] text-app-subtle">{user?.email ?? (user?.username && '@' + user.username) ?? 'Arcivo desktop'}</p>
-            </div>
-            <MenuDivider />
-            {compact && <MenuItem icon={FolderPlus} label="New Folder…" onClick={() => run(onNewFolder)} />}
-            <MenuItem icon={Trash2} label="Recycle Bin" onClick={() => run(onOpenBin)} />
-            <MenuItem icon={Layers} appIcon="arcivo" label="About Arcivo" onClick={() => run(onAbout)} />
-            <MenuItem icon={Settings} appIcon="settings" label="Settings…" shortcut="⌘," onClick={() => run(onSettings)} />
-            <MenuItem icon={Search} appIcon="spotlight" label="Spotlight" shortcut="⌘K" onClick={() => run(onSpotlight)} />
-            <MenuDivider />
-            <MenuItem icon={LogOut} label="Log Out" onClick={() => run(onLogout)} />
+        {!compact && (
+          <div className="ml-1 hidden min-w-0 items-center gap-1.5 rounded-lg border border-app-border/10 bg-app-card/40 px-2.5 py-1.5 text-[11px] md:flex">
+            {activeApp ? (
+              <AppIcon name={activeApp} size={15} />
+            ) : (
+              <LayoutGrid className="h-3.5 w-3.5 text-app-subtle" />
+            )}
+            <span className="shrink-0 font-semibold text-app-text">{appLabel}</span>
+            {activeTitle && activeTitle !== appLabel && (
+              <>
+                <span className="h-1 w-1 shrink-0 rounded-full bg-app-border/40" />
+                <span className="max-w-[130px] truncate text-app-muted">{activeTitle}</span>
+              </>
+            )}
           </div>
         )}
       </div>
 
-      {compact && (
-        <span className="ml-1 min-w-0 flex-1 truncate text-[10.5px] font-medium text-app-subtle">
-          {activeTitle}
-        </span>
-      )}
-
-      <div className="ml-auto flex items-center gap-0.5">
-        <button type="button" onClick={() => { setOpenMenu(null); setOverview(true); }}
-          aria-label="Show all windows" title="Show all windows · F3 or Option/Alt + scroll up"
-          className="flex h-[22px] w-[24px] items-center justify-center rounded-md text-app-muted hover:bg-app-hover/10 hover:text-app-text">
-          <LayoutGrid size={14}/>
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        <button
+          type="button"
+          onClick={() => { setOpenMenu(null); setOverview(true); }}
+          aria-label="Show all windows"
+          title="Show all windows · F3 or Option/Alt + scroll up"
+          className="hidden h-8 w-8 items-center justify-center rounded-lg text-app-muted transition-colors hover:bg-app-card/60 hover:text-app-text sm:flex">
+          <LayoutGrid size={15} />
         </button>
+
         <button
           type="button"
           onClick={onRefresh}
-          aria-label="Sync archive"
+          aria-label={`Sync archive · ${resourceCount} saves`}
           title={`${resourceCount} saves synced`}
-          className="flex h-[22px] items-center gap-1 rounded-md px-1.5 text-app-muted transition-colors hover:bg-app-hover/10 hover:text-app-text">
-          <RefreshCw className="h-3 w-3" />
-          <span className={`text-[10px] font-semibold ${compact ? 'hidden' : 'hidden md:inline'}`}>
-            Synced
-          </span>
-          <span className="h-1 w-1 rounded-full bg-brand-sage-500" />
+          className="group flex h-8 items-center gap-1.5 rounded-lg px-2 text-app-muted transition-colors hover:bg-app-card/60 hover:text-app-text">
+          <RefreshCw className="h-3.5 w-3.5 transition-transform duration-500 group-hover:rotate-180" />
+          <span className="hidden text-[10.5px] font-semibold md:inline">Synced</span>
+          <span className="h-1.5 w-1.5 rounded-full bg-brand-sage-500 shadow-[0_0_0_3px_rgb(150_180_158_/_0.18)]" />
         </button>
 
         <button
           type="button"
           onClick={onToggleTheme}
           aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="flex h-[22px] w-[22px] items-center justify-center rounded-md text-app-muted transition-colors hover:bg-app-hover/10 hover:text-app-text">
+          title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-app-muted transition-colors hover:bg-app-card/60 hover:text-app-text">
           {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
         </button>
 
-        <span className="mx-1 h-3 w-px bg-app-border/15" />
+        <span className="mx-1 hidden h-5 w-px bg-app-border/15 sm:block" />
 
-        <button type="button" aria-expanded={center} aria-label={`Notification Center, ${badge} unread`} onClick={() => {setOpenMenu(null);toggleCenter()}} className="flex items-center gap-1.5 rounded-md px-1 py-1 hover:bg-app-hover/10 aria-expanded:bg-app-hover/10">
-          <span className="relative"><Bell size={13}/>{badge>0&&<span className="absolute -right-1 -top-1 size-2 rounded-full bg-rose-500"/>}</span>
-        <span className="hidden items-center gap-1.5 text-[10px] font-semibold text-app-muted sm:flex">
-          <span>{now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
-          <span className="tabular-nums">
-            {now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
-          </span>
-        </span>
-        <span className="text-[10px] font-semibold tabular-nums text-app-muted sm:hidden">
-          {now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
-        </span>
-
-        </button>
-        <div ref={accountRef} className="relative ml-1">
         <button
           type="button"
-          onClick={() => setOpenMenu((current) => (current === 'account' ? null : 'account'))}
-          aria-label="Open account"
-          aria-expanded={openMenu === 'account'}
-          className="ml-1 flex h-[22px] w-[22px] items-center justify-center overflow-hidden rounded-full border border-app-border/15 bg-app-accent text-[10px] font-bold text-app-on-accent">
-          {user?.avatarUrl ? (
-            <img src={user.avatarUrl} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-          ) : (
-            initialsOf(user?.fullName ?? 'Arcivo')
-          )}
+          aria-expanded={center}
+          aria-haspopup="dialog"
+          aria-label={`Notification Center, ${badge} unread`}
+          title="Notification Center"
+          onClick={() => { setOpenMenu(null); toggleCenter(); }}
+          className="flex h-8 items-center gap-2 rounded-lg px-2 text-app-muted transition-colors hover:bg-app-card/60 hover:text-app-text aria-expanded:bg-app-card/75 aria-expanded:text-app-text">
+          <span className="relative flex items-center">
+            <Bell className="h-3.5 w-3.5" />
+            {badge > 0 && (
+              <span className="absolute -right-1.5 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-brand-berry-500 px-0.5 text-[8px] font-bold leading-none text-white ring-2 ring-app-panel">
+                {badge > 9 ? '9+' : badge}
+              </span>
+            )}
+          </span>
+          <span className="hidden items-center gap-1.5 whitespace-nowrap text-[10.5px] font-semibold sm:flex">
+            <span className="hidden text-app-muted lg:inline">{dateLabel}</span>
+            <span className="hidden h-1 w-1 rounded-full bg-app-border/40 lg:inline" />
+            <span className="tabular-nums text-app-text">{timeLabel}</span>
+          </span>
+          <span className="hidden text-[10.5px] font-semibold tabular-nums text-app-muted min-[400px]:inline sm:hidden">
+            {timeLabel}
+          </span>
         </button>
-        {openMenu === 'account' && (
-          <div className="absolute right-0 top-[27px] z-[70] w-[220px] rounded-xl border border-app-border/12 bg-app-panel p-1 shadow-2xl">
-            <div className="px-2.5 py-1.5">
-              <p className="truncate text-[11px] font-bold text-app-text">{user?.fullName ?? 'Arcivo'}</p>
-              <p className="truncate text-[9.5px] text-app-subtle">{user?.email ?? (user?.username && '@' + user.username) ?? 'Account'}</p>
+
+        <div ref={accountRef} className="relative ml-1">
+          <button
+            type="button"
+            onClick={() => setOpenMenu((current) => (current === 'account' ? null : 'account'))}
+            aria-label="Open account"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === 'account'}
+            className={`flex h-8 items-center gap-1.5 rounded-full border p-0.5 transition-all xl:pr-2 ${
+              openMenu === 'account'
+                ? 'border-app-accent/30 bg-app-card/75 shadow-sm'
+                : 'border-app-border/12 bg-app-card/40 hover:border-app-border/20 hover:bg-app-card/70'
+            }`}>
+            <UserAvatar user={user} size={26} />
+            <span className="hidden max-w-[110px] truncate text-[11px] font-semibold text-app-text xl:inline">
+              {user?.fullName ?? 'Account'}
+            </span>
+            <ChevronDown
+              className={`hidden h-3 w-3 text-app-subtle transition-transform duration-150 xl:block ${
+                openMenu === 'account' ? 'rotate-180 text-app-accent' : ''
+              }`}
+            />
+          </button>
+
+          {openMenu === 'account' && (
+            <div
+              role="menu"
+              aria-label="Account"
+              className="arcivo-menu absolute right-0 top-[calc(100%+8px)] z-[70] w-[268px] overflow-hidden rounded-2xl border border-app-border/12 bg-app-panel/95 p-1.5 shadow-2xl backdrop-blur-xl">
+              <div className="flex items-center gap-2.5 rounded-xl bg-app-card/55 px-2.5 py-2.5">
+                <UserAvatar user={user} size={34} />
+                <div className="min-w-0">
+                  <p className="truncate text-[12px] font-bold leading-tight text-app-text">
+                    {user?.fullName ?? 'Arcivo'}
+                  </p>
+                  <p className="mt-0.5 truncate text-[9.5px] font-medium text-app-subtle">
+                    {accountHandle(user)}
+                  </p>
+                </div>
+              </div>
+              <MenuDivider />
+              <MenuItem
+                icon={Settings}
+                appIcon="settings"
+                label="Profile & Settings…"
+                onClick={() => run(onOpenAccount)}
+              />
+              <MenuItem
+                icon={Search}
+                appIcon="spotlight"
+                label="Spotlight Search"
+                shortcut={spotlightShortcutLabel}
+                onClick={() => run(onSpotlight)}
+              />
+              <MenuDivider />
+              <MenuItem icon={LogOut} label="Log Out" danger onClick={() => run(onLogout)} />
             </div>
-            <MenuDivider />
-            <MenuItem icon={Settings} appIcon="settings" label="Profile & Settings…" onClick={() => run(onOpenAccount)} />
-            <MenuItem icon={LogOut} label="Log Out" onClick={() => run(onLogout)} />
-          </div>
-        )}
+          )}
         </div>
       </div>
     </header>
@@ -334,14 +469,20 @@ function MenuTrigger({
       <button
         type="button"
         onClick={onToggle}
+        aria-haspopup="menu"
         aria-expanded={open}
-        className={`h-[22px] rounded-md px-2 text-[11.5px] font-medium transition-colors ${
-          open ? 'bg-app-accent/15 text-app-text' : 'text-app-muted hover:bg-app-hover/10 hover:text-app-text'
+        className={`h-8 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${
+          open
+            ? 'bg-app-card/75 text-app-text shadow-sm ring-1 ring-app-border/12'
+            : 'text-app-muted hover:bg-app-card/55 hover:text-app-text'
         }`}>
         {label}
       </button>
       {open && (
-        <div className="absolute left-0 top-[26px] min-w-[206px] rounded-xl border border-app-border/12 bg-app-panel p-1 shadow-2xl">
+        <div
+          role="menu"
+          aria-label={label}
+          className="arcivo-menu absolute left-0 top-[calc(100%+8px)] min-w-[240px] rounded-2xl border border-app-border/12 bg-app-panel/95 p-1.5 shadow-2xl backdrop-blur-xl">
           {children}
         </div>
       )}
@@ -356,6 +497,7 @@ function MenuItem({
   shortcut,
   folderId,
   iconColor,
+  danger,
   onClick,
 }: {
   icon: LucideIcon;
@@ -364,21 +506,34 @@ function MenuItem({
   shortcut?: string;
   folderId?: string;
   iconColor?: string;
+  danger?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
+      role="menuitem"
       onClick={onClick}
-      className="flex w-full items-center gap-2 rounded-lg px-2 py-[5px] text-left text-[11.5px] font-medium text-app-text transition-colors hover:bg-app-accent/12 hover:text-app-accent">
-      {appIcon === 'arcivo' ? <ArcivoLogo size={19} /> :
-        <SymbolIcon folderId={folderId} icon={Icon} app={appIcon} color={iconColor} />}
+      className={`flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[6px] text-left text-[12px] font-medium transition-colors ${
+        danger
+          ? 'text-app-danger hover:bg-brand-berry-500/10'
+          : 'text-app-text hover:bg-app-accent/10 hover:text-app-accent'
+      }`}>
+      {appIcon === 'arcivo' ? (
+        <ArcivoLogo size={20} />
+      ) : (
+        <SymbolIcon folderId={folderId} icon={Icon} app={appIcon} color={iconColor} />
+      )}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {shortcut && <span className="text-[9.5px] font-medium text-app-subtle">{shortcut}</span>}
+      {shortcut && (
+        <span className="shrink-0 rounded-md border border-app-border/10 bg-app-card/55 px-1.5 py-0.5 text-[9.5px] font-semibold text-app-subtle">
+          {shortcut}
+        </span>
+      )}
     </button>
   );
 }
 
 function MenuDivider() {
-  return <div className="my-1 h-px bg-app-border/10" />;
+  return <div className="mx-1 my-1.5 h-px bg-app-border/10" />;
 }

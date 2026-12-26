@@ -85,7 +85,7 @@
 
 .desktop-widgets {
   position: absolute;
-  inset: 50px 16px 140px;
+  inset: 58px 16px 140px;
   pointer-events: none;
   z-index: 6;
   font-variant-numeric: tabular-nums;

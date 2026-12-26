@@ -12,7 +12,7 @@ describe('Notes, profile and folder management (e2e)', () => {
   const stamp = Date.now();
   const username = `e2e_notes_${stamp}`;
   const otherUsername = username + '_b';
-  const password = 'SuperSecret123';
+  const password = 'SuperSecret123!';
 
   let token = '';
   let otherToken = '';
@@ -39,13 +39,13 @@ describe('Notes, profile and folder management (e2e)', () => {
 
     const first = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send({ username, password })
+      .send({ username, password, age: 21, occupation: 'Student' })
       .expect(201);
     token = first.body.accessToken;
 
     const second = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send({ username: otherUsername, password })
+      .send({ username: otherUsername, password, age: 21, occupation: 'Student' })
       .expect(201);
     otherToken = second.body.accessToken;
   });
@@ -135,7 +135,7 @@ describe('Notes, profile and folder management (e2e)', () => {
       .expect(200);
   });
 
-  it('updates the profile name, username and avatar', async () => {
+  it('updates the profile customization fields and generated email', async () => {
     const patched = await request(app.getHttpServer())
       .patch('/api/v1/auth/profile')
       .set('Authorization', `Bearer ${token}`)
@@ -143,12 +143,23 @@ describe('Notes, profile and folder management (e2e)', () => {
         fullName: 'Renamed Spec',
         username: `specuser${stamp}`,
         avatarUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        age: 29,
+        occupation: 'Researcher',
+        bio: 'Collecting papers and field notes.',
+        location: 'Lahore, Pakistan',
+        website: 'https://example.com',
       })
       .expect(200);
 
     expect(patched.body.fullName).toBe('Renamed Spec');
     expect(patched.body.username).toBe(`specuser${stamp}`);
+    expect(patched.body.email).toBe(`specuser${stamp}@arcivo.app`);
     expect(patched.body.avatarUrl).toContain('data:image/png');
+    expect(patched.body.age).toBe(29);
+    expect(patched.body.occupation).toBe('Researcher');
+    expect(patched.body.bio).toBe('Collecting papers and field notes.');
+    expect(patched.body.location).toBe('Lahore, Pakistan');
+    expect(patched.body.website).toBe('https://example.com');
 
     const me = await request(app.getHttpServer())
       .get('/api/v1/auth/me')
@@ -156,13 +167,27 @@ describe('Notes, profile and folder management (e2e)', () => {
       .expect(200);
     expect(me.body.fullName).toBe('Renamed Spec');
     expect(me.body.username).toBe(`specuser${stamp}`);
+    expect(me.body.email).toBe(`specuser${stamp}@arcivo.app`);
+    expect(me.body.occupation).toBe('Researcher');
   });
 
-  it('rejects unsafe avatar values and duplicate usernames', async () => {
+  it('rejects unsafe avatar and website values and duplicate usernames', async () => {
     await request(app.getHttpServer())
       .patch('/api/v1/auth/profile')
       .set('Authorization', `Bearer ${token}`)
       .send({ avatarUrl: 'javascript:alert(1)' })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/auth/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ website: 'javascript:alert(1)' })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/auth/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ age: 12 })
       .expect(400);
 
     await request(app.getHttpServer())
@@ -176,13 +201,19 @@ describe('Notes, profile and folder management (e2e)', () => {
     await request(app.getHttpServer())
       .patch('/api/v1/auth/password')
       .set('Authorization', `Bearer ${token}`)
-      .send({ currentPassword: 'wrong-password', newPassword: 'AnotherSecret123' })
+      .send({ currentPassword: password, newPassword: 'weakpassword' })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/auth/password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ currentPassword: 'wrong-password', newPassword: 'AnotherSecret123!' })
       .expect(401);
 
     await request(app.getHttpServer())
       .patch('/api/v1/auth/password')
       .set('Authorization', `Bearer ${token}`)
-      .send({ currentPassword: password, newPassword: 'AnotherSecret123' })
+      .send({ currentPassword: password, newPassword: 'AnotherSecret123!' })
       .expect(200);
 
     await request(app.getHttpServer())
@@ -192,7 +223,7 @@ describe('Notes, profile and folder management (e2e)', () => {
 
     const login = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ username: `specuser${stamp}`, password: 'AnotherSecret123' })
+      .send({ username: `specuser${stamp}`, password: 'AnotherSecret123!' })
       .expect(200);
     token = login.body.accessToken;
   });
