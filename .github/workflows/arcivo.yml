@@ -12,7 +12,7 @@ concurrency:
   group: arcivo-${{ github.ref }}
   cancel-in-progress: false
 env:
-  IMAGE: ghcr.io/hasbeejay/arcivo
+  IMAGE: ghcr.io/hasbeejay/arcivo-web
 
 jobs:
   image:
