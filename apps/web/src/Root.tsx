@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { Bookmark } from 'lucide-react';
+import { ExtensionInstallProvider } from './components/ExtensionInstall';
 import WelcomePage from './pages/WelcomePage';
 import { useAuthStore } from './store/auth';
 
@@ -79,16 +80,18 @@ export default function Root() {
   }, [logout]);
 
   return (
-    <BrowserRouter>
-      <ScrollToTop />
-      <Suspense fallback={<Splash />}>
-        <Routes>
-          <Route path="/" element={<WelcomePage />} />
-          <Route path="/auth" element={<AuthRoute />} />
-          <Route path="/app" element={<ProtectedWorkspace />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
-    </BrowserRouter>
+    <ExtensionInstallProvider>
+      <BrowserRouter>
+        <ScrollToTop />
+        <Suspense fallback={<Splash />}>
+          <Routes>
+            <Route path="/" element={<WelcomePage />} />
+            <Route path="/auth" element={<AuthRoute />} />
+            <Route path="/app" element={<ProtectedWorkspace />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    </ExtensionInstallProvider>
   );
 }

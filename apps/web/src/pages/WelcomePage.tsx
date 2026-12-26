@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import { spotlightShortcutLabel } from '../desktop/shortcuts';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ArrowUp, ChevronDown, Menu, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, Check, ChevronDown, Chrome, Download, Menu, Puzzle, ShieldCheck, X } from 'lucide-react';
 import { AppIcon, type IconName } from '../desktop/AppIcon';
 import { FeatureCards } from './FeatureCards';
 import { Keepsakes, ThemeSwitch, Wordmark } from './PublicShell';
+import { useExtensionInstall } from '../components/ExtensionInstall';
 
 const tools: [IconName, string, string, string][] = [
   [
@@ -58,6 +59,7 @@ export default function WelcomePage() {
   const [step, setStep] = useState(0);
   const [menu, setMenu] = useState(false);
   const [icon, label, heading, copy] = tools[step];
+  const { downloadAndShow, showInstructions } = useExtensionInstall();
   function explore(index: number) {
     setMenu(false);
     setStep(index);
@@ -72,6 +74,7 @@ export default function WelcomePage() {
           <nav className={menu ? 'open' : ''} id="public-links" onClick={() => setMenu(false)}>
             <a href="#features">Features</a>
             <a href="#how">How it works</a>
+            <a href="#extension">Extension</a>
             <button onClick={() => explore(0)}>Take a tour</button>
           </nav>
           <div className="nav-actions">
@@ -138,6 +141,92 @@ export default function WelcomePage() {
               </p>
             </article>
           ))}
+        </div>
+      </section>
+      <section className="extension-band" id="extension">
+        <div className="extension-copy">
+          <span className="extension-eyebrow">
+            <Puzzle size={15} /> Chrome companion extension
+          </span>
+          <h2>
+            Take Arcivo <em>with you.</em>
+          </h2>
+          <p>
+            Keep one-click saving in your toolbar. Archive the page you&apos;re on, a link or a selection
+            straight to the same folders, tags and collections as your workspace.
+          </p>
+          <ul className="extension-points">
+            <li>
+              <Check size={16} /> Live metadata preview while you save
+            </li>
+            <li>
+              <Check size={16} /> Library search, favorites and collections
+            </li>
+            <li>
+              <Check size={16} /> Offline queue that syncs when you&apos;re back
+            </li>
+          </ul>
+          <div className="extension-actions">
+            <button type="button" className="ink-button" onClick={downloadAndShow}>
+              <Download size={17} /> Download extension
+            </button>
+            <button
+              type="button"
+              className="extension-steps-link"
+              onClick={() => showInstructions({ downloaded: false })}>
+              See install steps <ArrowRight size={15} />
+            </button>
+          </div>
+          <p className="extension-note">
+            <ShieldCheck size={14} /> Free with your Arcivo account · Chrome and Chromium browsers
+          </p>
+        </div>
+
+        <div className="extension-card" aria-label="How to install the Chrome extension">
+          <div className="extension-card-head">
+            <span>
+              <Chrome size={17} /> Add it to Chrome in a minute
+            </span>
+            <small>3 steps</small>
+          </div>
+          <ol>
+            <li>
+              <span>1</span>
+              <div>
+                <b>Download &amp; unzip</b>
+                <p>
+                  Click <strong>Download extension</strong>, then extract{' '}
+                  <code>arcivo-extension.zip</code> from your Downloads folder.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span>2</span>
+              <div>
+                <b>
+                  Open <code>chrome://extensions</code>
+                </b>
+                <p>
+                  In Chrome, turn on <strong>Developer mode</strong> in the top-right corner of the
+                  extensions page.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span>3</span>
+              <div>
+                <b>Load unpacked &amp; sign in</b>
+                <p>
+                  Click <strong>Load unpacked</strong>, choose the extracted{' '}
+                  <code>arcivo-extension</code> folder, pin Arcivo to your toolbar and sign in.
+                </p>
+              </div>
+            </li>
+          </ol>
+          <p className="extension-disclaimer">
+            Chrome requires this one-time step — websites aren&apos;t allowed to install extensions on
+            their own.
+          </p>
         </div>
       </section>
       <FeatureCards />

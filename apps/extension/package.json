@@ -6,7 +6,8 @@
   "description": "Arcivo Companion Browser Extension — 1-click archiving to your personal web archive",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build"
+    "build": "tsc && vite build",
+    "package": "node scripts/package.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

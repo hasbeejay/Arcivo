@@ -17,7 +17,8 @@
     "build:api": "npm run build --workspace=apps/api",
     "build:web": "npm run build --workspace=apps/web",
     "build:extension": "npm run build --workspace=apps/extension",
-    "build": "npm run build:api && npm run build:web && npm run build:extension",
+    "package:extension": "npm run build:extension && npm run package --workspace=apps/extension",
+    "build": "npm run build:api && npm run package:extension && npm run build:web",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f"

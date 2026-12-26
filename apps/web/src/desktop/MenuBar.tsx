@@ -9,6 +9,7 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Bell,
   ChevronDown,
+  Chrome,
   Trash2,
   LayoutGrid,
   Clock,
@@ -29,6 +30,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import type { WorkspaceFolder } from '../data/workspace';
 import type { DesktopApp, FinderLocation } from './types';
+import { useExtensionInstall } from '../components/ExtensionInstall';
 
 type MenuId = 'arcivo' | 'file' | 'go' | 'account';
 
@@ -121,6 +123,7 @@ export function MenuBar({
   onAbout,
 }: MenuBarProps) {
   const setOverview = useContext(SetOverview);
+  const { downloadAndShow } = useExtensionInstall();
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
   const [now, setNow] = useState(() => new Date());
   const navRef = useRef<HTMLDivElement | null>(null);
@@ -216,6 +219,7 @@ export function MenuBar({
               />
               <MenuItem icon={Trash2} label="Recycle Bin" onClick={() => run(onOpenBin)} />
               <MenuItem icon={Layers} appIcon="arcivo" label="About Arcivo" onClick={() => run(onAbout)} />
+              <MenuItem icon={Chrome} label="Get Chrome Extension" onClick={() => run(downloadAndShow)} />
               <MenuDivider />
               <MenuItem
                 icon={Settings}
@@ -340,6 +344,16 @@ export function MenuBar({
           title="Show all windows · F3 or Option/Alt + scroll up"
           className="hidden h-8 w-8 items-center justify-center rounded-lg text-app-muted transition-colors hover:bg-app-card/60 hover:text-app-text sm:flex">
           <LayoutGrid size={15} />
+        </button>
+
+        <button
+          type="button"
+          onClick={downloadAndShow}
+          aria-label="Download the Arcivo Chrome extension"
+          title="Get the Arcivo Chrome extension"
+          className="group flex h-8 items-center gap-1.5 rounded-lg px-2 text-app-muted transition-colors hover:bg-app-card/60 hover:text-app-text">
+          <Chrome className="h-3.5 w-3.5" />
+          <span className="hidden text-[10.5px] font-semibold lg:inline">Get extension</span>
         </button>
 
         <button

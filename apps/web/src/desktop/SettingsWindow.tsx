@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Chrome,
+  Download,
   Folder as FolderIcon,
   Info,
   Layers,
@@ -11,6 +12,7 @@ import {
   Palette,
   Pencil,
   Plus,
+  Puzzle,
   RefreshCw,
   Sparkles,
   Star,
@@ -32,6 +34,7 @@ import { ProfileSettings } from './ProfileSettings';
 import { Panel, SectionTitle } from './SettingsControls';
 import { settingsShortcutLabel, spotlightShortcutLabel, workspaceShortcuts } from './shortcuts';
 import type { WorkspaceTag } from '../data/workspace';
+import { useExtensionInstall } from '../components/ExtensionInstall';
 
 export type SettingsTab = 'account' | 'appearance' | 'tags' | 'sync' | 'about';
 
@@ -103,6 +106,7 @@ export function SettingsWindow({
   onDeleteTag,
 }: SettingsWindowProps) {
   const [tab, setTab] = useState<SettingsTab>(tabRequest?.tab ?? 'account');
+  const { downloadAndShow, showInstructions } = useExtensionInstall();
   const contentRef = useRef<HTMLDivElement>(null);
   const [newTagName, setNewTagName] = useState('');
   const [newTagColor, setNewTagColor] = useState(tagPalette[0]);
@@ -432,30 +436,72 @@ export function SettingsWindow({
         {tab === 'sync' && (
           <div className="space-y-3">
             <Panel>
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-sage-500/15 text-brand-sage-700 dark:text-brand-sage-300">
                   <Chrome className="h-4 w-4" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <h3 className="text-[12px] font-bold text-app-text">Chrome extension</h3>
-                  <p className="text-[10px] text-app-muted">Connected to the same Arcivo account</p>
+                  <p className="text-[10px] text-app-muted">Save pages, links and selections from your browser</p>
                 </div>
                 <span className="flex items-center gap-1 rounded-full bg-brand-sage-500/15 px-2 py-0.5 text-[9px] font-semibold text-brand-sage-700 dark:text-brand-sage-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-brand-sage-500" />
-                  Live
+                  v2.0 · MV3
                 </span>
               </div>
               <p className="mt-2.5 text-[10.5px] leading-relaxed text-app-muted">
-                Pages you archive from Chrome land here automatically. Sessions and folders sync both
-                ways, so your desktop and extension always show the same library.
+                The Arcivo companion extension lives in your Chrome toolbar. One click saves the page you&apos;re
+                reading with a live preview, folder, tags, collections and an optional note — then syncs straight
+                to this archive. It also works offline and queues saves until you&apos;re back online.
               </p>
-              <button
-                type="button"
-                onClick={onRefresh}
-                className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-app-text px-2.5 py-1.5 text-[10.5px] font-semibold text-app-bg transition-transform hover:-translate-y-0.5">
-                <RefreshCw className="h-3 w-3" />
-                Sync now
-              </button>
+              <ol className="mt-3 space-y-1.5 rounded-xl border border-app-border/10 bg-app-card/45 p-2.5 text-[10px] leading-relaxed text-app-muted">
+                <li className="flex gap-2">
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-app-accent/12 text-[8.5px] font-bold text-app-accent">1</span>
+                  <span>
+                    Download and unzip{' '}
+                    <code className="rounded bg-app-bg/70 px-1 font-mono text-[9.5px] text-app-text">arcivo-extension.zip</code>.
+                  </span>
+                </li>
+                <li className="flex gap-2">
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-app-accent/12 text-[8.5px] font-bold text-app-accent">2</span>
+                  <span>
+                    Open{' '}
+                    <code className="rounded bg-app-bg/70 px-1 font-mono text-[9.5px] text-app-text">chrome://extensions</code>{' '}
+                    and turn on <strong className="font-semibold text-app-text">Developer mode</strong>.
+                  </span>
+                </li>
+                <li className="flex gap-2">
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-app-accent/12 text-[8.5px] font-bold text-app-accent">3</span>
+                  <span>
+                    Click <strong className="font-semibold text-app-text">Load unpacked</strong>, choose the extracted{' '}
+                    <code className="rounded bg-app-bg/70 px-1 font-mono text-[9.5px] text-app-text">arcivo-extension</code>{' '}
+                    folder, pin Arcivo and sign in with your account.
+                  </span>
+                </li>
+              </ol>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={downloadAndShow}
+                  className="inline-flex items-center gap-1.5 rounded-lg arcivo-primary px-2.5 py-1.5 text-[10.5px] font-semibold transition-transform hover:-translate-y-0.5">
+                  <Download className="h-3 w-3" />
+                  Download extension
+                </button>
+                <button
+                  type="button"
+                  onClick={() => showInstructions({ downloaded: false })}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-app-border/15 px-2.5 py-1.5 text-[10.5px] font-semibold text-app-text transition-colors hover:bg-app-hover/5">
+                  <Puzzle className="h-3 w-3" />
+                  Install instructions
+                </button>
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-app-border/15 px-2.5 py-1.5 text-[10.5px] font-semibold text-app-text transition-colors hover:bg-app-hover/5">
+                  <RefreshCw className="h-3 w-3" />
+                  Sync now
+                </button>
+              </div>
             </Panel>
 
             <Panel>

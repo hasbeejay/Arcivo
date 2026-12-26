@@ -1,718 +1,546 @@
-import { categories, isWatchable, type Category } from '../../../api/src/modules/scraper/catalog';
-import { captureTabPreview } from '../lib/capture';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
-  Check,
-  ExternalLink,
-  FileText,
-  Folder,
-  Globe,
-  Link2,
-  Loader2,
-  LogOut,
-  Music2,
-  PlayCircle,
-  Sparkles,
-  Tag,
+  Layers,
+  Library,
+  Maximize2,
+  RefreshCw,
+  Settings,
+  WifiOff,
 } from 'lucide-react';
 import {
   ApiError,
+  fetchCollections,
   fetchCurrentUser,
   fetchFolders,
-  previewResource,
-  saveResource,
+  fetchTags,
   signIn,
   signOut,
-  type ExtensionFolder,
-  type PageMetadata,
-  type ResourcePreview,
-  type SavedResource,
 } from '../lib/api';
 import {
-  durationLabel,
-  isValidHttpUrl,
-  normalizeUrlInput,
-  pickPageMetadata,
-  sameUrl,
-} from '../lib/metadata';
-import { loadSession, saveSession, type StoredSession } from '../lib/storage';
+  getActiveTabInfo,
+  getTabContext,
+  openExtensionWindow,
+  openOptionsPage,
+  sendToBackground,
+  type ActiveTabInfo,
+  type TabContext,
+} from '../lib/browser';
+import { EXTENSION_VERSION } from '../lib/config';
+import {
+  DEFAULT_SETTINGS,
+  loadSession,
+  loadSettings,
+  saveSession,
+} from '../lib/storage';
+import type {
+  ExtensionCollection,
+  ExtensionFolder,
+  ExtensionSettings,
+  ExtensionTag,
+  SavedResource,
+  StoredSession,
+} from '../lib/types';
+import { ErrorBanner, Spinner, cx } from '../ui';
+import { CollectionsTab } from './CollectionsTab';
+import { LibraryTab } from './LibraryTab';
 import { LoginView } from './LoginView';
+import { SaveTab } from './SaveTab';
 
 type Status = 'loading' | 'signed-out' | 'signed-in';
+type TabKey = 'save' | 'library' | 'collections';
 
-const WORKSPACE_URL =
-  ((import.meta.env.VITE_WEB_URL as string | undefined)?.trim() || 'http://localhost:5173/app');
+const TABS: Array<{ key: TabKey; label: string; icon: typeof Bookmark }> = [
+  { key: 'save', label: 'Save', icon: Bookmark },
+  { key: 'library', label: 'Library', icon: Library },
+  { key: 'collections', label: 'Collections', icon: Layers },
+];
 
-async function notifyWorkspaces() {
-  const workspace = new URL(WORKSPACE_URL);
-  const tabs = await chrome.tabs.query({ url: `${workspace.protocol}//${workspace.hostname}/*` });
-  for (const tab of tabs) {
-    if (!tab.id || !tab.url) continue;
-    const page = new URL(tab.url);
-    if (page.origin !== workspace.origin || page.pathname !== workspace.pathname) continue;
-    void chrome.tabs.sendMessage(tab.id, { action: 'ARCHIVE_SAVED' }).catch(() => {});
+function initialParams(): URLSearchParams {
+  try {
+    return new URLSearchParams(window.location.search);
+  } catch {
+    return new URLSearchParams();
   }
 }
 
-function initials(name: string): string {
-  return name
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('');
-}
-
-function kindIcon(kind?: string) {
-  if (kind === 'music' || kind === 'podcast') return Music2;
-  if (kind && isWatchable(kind)) return PlayCircle;
-  return FileText;
-}
-
-function kindLabel(kind?: string, resourceType?: string): string {
-  const value = (kind || resourceType || 'article').toLowerCase();
-  if (Object.prototype.hasOwnProperty.call(categories,value)) return categories[value as Category];
-  if (value === 'general') return 'Link';
-  return value.charAt(0).toUpperCase() + value.slice(1);
+function initialTab(): TabKey {
+  const value = initialParams().get('tab');
+  return value === 'library' || value === 'collections' ? value : 'save';
 }
 
 export default function Popup() {
+  const params = useMemo(initialParams, []);
+  const fullMode = params.get('full') === '1';
+  const initialQuery = params.get('q') ?? '';
+  const initialUrl = params.get('url') ?? '';
+  const initialResource = params.get('resource') ?? null;
+
   const [status, setStatus] = useState<Status>('loading');
   const [session, setSession] = useState<StoredSession | null>(null);
+  const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
+
+  const [tabInfo, setTabInfo] = useState<ActiveTabInfo>({ title: '', url: '' });
+  const [context, setContext] = useState<TabContext>({});
+
+  const [folders, setFolders] = useState<ExtensionFolder[]>([]);
+  const [tags, setTags] = useState<ExtensionTag[]>([]);
+  const [collections, setCollections] = useState<ExtensionCollection[]>([]);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+
+  const [tab, setTab] = useState<TabKey>(initialTab);
+  const [focusResourceId, setFocusResourceId] = useState<string | null>(initialResource);
+
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [tabInfo, setTabInfo] = useState<{ id?: number; title: string; url: string; favIconUrl?: string }>({
-    title: 'Loading current tab...',
-    url: '',
-  });
-  const [customKind, setCustomKind] = useState<Category | ''>('');
-  const [customTitle, setCustomTitle] = useState('');
-  const [urlInput, setUrlInput] = useState('');
-  const [pageHints, setPageHints] = useState<PageMetadata | undefined>(undefined);
-  const [preview, setPreview] = useState<ResourcePreview | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [tabPreview, setTabPreview] = useState('');
-  const [capturing, setCapturing] = useState(false);
-  const [imageFailed, setImageFailed] = useState(false);
-  const [savedResource, setSavedResource] = useState<SavedResource | null>(null);
-
-  const [folders, setFolders] = useState<ExtensionFolder[]>([]);
-  const [foldersLoading, setFoldersLoading] = useState(false);
-  const [foldersError, setFoldersError] = useState<string | null>(null);
-  const [selectedFolder, setSelectedFolder] = useState('');
-  const [tags, setTags] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [archiveError, setArchiveError] = useState<string | null>(null);
-
   useEffect(() => {
-    let cancelled = false;
+    document.body.classList.toggle('arcivo-full', fullMode);
+    document.title = 'Arcivo';
+  }, [fullMode]);
 
-    const bootstrap = async () => {
-      const stored = await loadSession();
-      if (cancelled) return;
+  const handleUnauthorized = useCallback(async () => {
+    await signOut();
+    setSession(null);
+    setFolders([]);
+    setTags([]);
+    setCollections([]);
+    setWorkspaceError(null);
+    setAuthError('Your session expired. Sign in again to keep saving.');
+    setStatus('signed-out');
+  }, []);
 
-      if (!stored) {
-        setStatus('signed-out');
+  const loadWorkspace = useCallback(
+    async (token: string, silent = false) => {
+      if (!silent) setSyncing(true);
+      setWorkspaceError(null);
+      const [foldersResult, tagsResult, collectionsResult] = await Promise.allSettled([
+        fetchFolders(token),
+        fetchTags(token),
+        fetchCollections(token),
+      ]);
+
+      const rejected = [foldersResult, tagsResult, collectionsResult].filter(
+        (result): result is PromiseRejectedResult => result.status === 'rejected',
+      );
+      const unauthorized = rejected.find(
+        (result) =>
+          result.reason instanceof ApiError &&
+          (result.reason.status === 401 || result.reason.status === 403),
+      );
+      if (unauthorized) {
+        await handleUnauthorized();
         return;
       }
 
-      try {
-        const user = await fetchCurrentUser(stored.token);
-        if (cancelled) return;
-        const refreshed = { ...stored, user };
-        await saveSession(refreshed);
-        setSession(refreshed);
-        setStatus('signed-in');
-      } catch (error) {
-        if (cancelled) return;
-        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-          await signOut();
-          setStatus('signed-out');
-          return;
-        }
-        // API unreachable: keep the stored session so the popup still works offline.
-        setSession(stored);
-        setStatus('signed-in');
-      }
-    };
+      if (foldersResult.status === 'fulfilled') setFolders(foldersResult.value);
+      if (tagsResult.status === 'fulfilled') setTags(tagsResult.value);
+      if (collectionsResult.status === 'fulfilled') setCollections(collectionsResult.value);
 
+      if (rejected.length > 0) {
+        const reason = rejected[0].reason;
+        setWorkspaceError(
+          reason instanceof Error ? reason.message : 'Could not sync some workspace data.',
+        );
+      }
+      if (!silent) setSyncing(false);
+    },
+    [handleUnauthorized],
+  );
+
+  /* Initial boot: session, settings, active tab, context. */
+  useEffect(() => {
+    let cancelled = false;
+    const bootstrap = async () => {
+      const [stored, loadedSettings, tab] = await Promise.all([
+        loadSession(),
+        loadSettings(),
+        getActiveTabInfo(),
+      ]);
+      if (cancelled) return;
+      setSettings(loadedSettings);
+      setTabInfo(tab);
+      const contextPromise: Promise<TabContext> =
+        tab.id !== undefined ? getTabContext(tab.id) : Promise.resolve({});
+
+      let validSession: StoredSession | null = stored;
+      if (stored) {
+        try {
+          const user = await fetchCurrentUser(stored.token);
+          const refreshed = { ...stored, user };
+          await saveSession(refreshed);
+          validSession = refreshed;
+        } catch (error) {
+          if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+            await signOut();
+            validSession = null;
+          }
+          // Network/API errors keep the stored session for offline use.
+        }
+      }
+
+      const loadedContext = await contextPromise;
+      if (cancelled) return;
+      setContext(loadedContext);
+
+      if (!validSession) {
+        setSession(null);
+        setStatus('signed-out');
+        return;
+      }
+      setSession(validSession);
+      setStatus('signed-in');
+      void loadWorkspace(validSession.token);
+    };
     void bootstrap();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadWorkspace]);
 
+  /* React to changes made from the options page or background. */
   useEffect(() => {
-    if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
-      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        const tab = tabs[0];
-        if (!tab) return;
-        const nextUrl = tab.url || '';
-        setTabInfo({
-          id: tab.id,
-          title: tab.title || 'Untitled Web Page',
-          url: nextUrl,
-          favIconUrl: tab.favIconUrl,
-        });
-        setUrlInput(nextUrl);
-        setSavedResource(null);
-
-        if (tab.id !== undefined && /^https?:\/\//i.test(nextUrl)) {
-          try {
-            chrome.tabs.sendMessage(tab.id, { action: 'GET_DOM_METADATA' }, (response) => {
-              if (chrome.runtime?.lastError) return;
-              const hints = pickPageMetadata(response);
-              if (hints) setPageHints(hints);
-            });
-          } catch {
-            // Content script unavailable on this page; the API scraper handles it.
-          }
-        }
-      });
-    } else {
-      // Browser fallback for local preview testing.
-      const fallbackUrl = 'https://example.dev/article/building-better-apis';
-      setTabInfo({
-        title: 'Building Better APIs — Practical REST Design',
-        url: fallbackUrl,
-      });
-      setUrlInput(fallbackUrl);
-    }
-  }, []);
-
-  const loadFolders = async (token: string) => {
-    setFoldersLoading(true);
-    setFoldersError(null);
-    try {
-      const list = await fetchFolders(token);
-      setFolders(list);
-      setSelectedFolder((current) =>
-        list.some((folder) => folder.id === current) ? current : list[0]?.id || '',
-      );
-    } catch (error) {
-      setFolders([]);
-      setSelectedFolder('');
-      setFoldersError(error instanceof Error ? error.message : 'Could not load folders.');
-    } finally {
-      setFoldersLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!session) {
-      setFolders([]);
-      setSelectedFolder('');
-      setFoldersError(null);
-      return;
-    }
-
-    void loadFolders(session.token);
-  }, [session]);
-
-  const handleUnauthorized = async () => {
-    await signOut();
-    setSession(null);
-    setStatus('signed-out');
-  };
-
-  const clearPreviewState = () => {
-    setTabPreview('');
-    setPreview(null);
-    setPreviewError(null);
-    setImageFailed(false);
-    setSavedResource(null);
-    setArchiveError(null);
-  };
-
-  const handleUrlChange = (value: string) => {
-    setUrlInput(value);
-    setCustomKind('');
-    setCustomTitle('');
-    clearPreviewState();
-  };
-
-  const useCurrentTab = () => {
-    setUrlInput(tabInfo.url);
-    setCustomKind('');
-    setCustomTitle('');
-    clearPreviewState();
-  };
-
-  useEffect(() => {
-    if (!session || !urlInput.trim()) {
-      setPreview(null);
-      setPreviewLoading(false);
-      setPreviewError(null);
-      return;
-    }
-    if (!isValidHttpUrl(urlInput)) {
-      setPreview(null);
-      setPreviewLoading(false);
-      setPreviewError(null);
-      return;
-    }
-
-    let cancelled = false;
-    const normalized = normalizeUrlInput(urlInput);
-    const activeTabUrl = sameUrl(normalized, tabInfo.url) ? tabInfo.url : '';
-    const hints = activeTabUrl ? pageHints : undefined;
-    setPreview(null);
-
-    const timer = window.setTimeout(async () => {
-      setPreviewLoading(true);
-      setPreviewError(null);
-      try {
-        const metadata = await previewResource(session.token, normalized, hints);
-        if (!cancelled) {
-          setPreview(metadata);
-          setImageFailed(false);
-        }
-      } catch (error) {
-        if (cancelled) return;
-        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-          await handleUnauthorized();
-          return;
-        }
-        setPreview(null);
-        setPreviewError(
-          error instanceof Error ? error.message : 'Could not fetch metadata for this link.',
-        );
-      } finally {
-        if (!cancelled) setPreviewLoading(false);
+    if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) return;
+    const listener = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      _areaName: string,
+    ) => {
+      if (changes['arcivo.settings']) {
+        void loadSettings().then(setSettings);
       }
-    }, 480);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
+      if (changes['arcivo.session']) {
+        if (!session) return;
+        void loadSession().then((stored) => {
+          if (!stored) {
+            setSession(null);
+            setFolders([]);
+            setTags([]);
+            setCollections([]);
+            setWorkspaceError(null);
+            setStatus('signed-out');
+            return;
+          }
+          if (stored.token !== session.token) {
+            setSession(stored);
+            void loadWorkspace(stored.token);
+          }
+        });
+      }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, urlInput, pageHints, tabInfo.url]);
+    chrome.storage.onChanged.addListener(listener);
+    return () => chrome.storage.onChanged.removeListener(listener);
+  }, [session, loadWorkspace]);
+
+  const reloadWorkspace = useCallback(async () => {
+    if (!session) return;
+    await loadWorkspace(session.token, true);
+  }, [session, loadWorkspace]);
+
+  const handleDataChanged = useCallback(async () => {
+    void sendToBackground({ type: 'DATA_CHANGED' });
+    await reloadWorkspace();
+  }, [reloadWorkspace]);
 
   const handleLogin = async (identifier: string, password: string) => {
     setAuthBusy(true);
     setAuthError(null);
     try {
-      const nextSession = await signIn(identifier, password);
-      setSession(nextSession);
+      const next = await signIn(identifier, password);
+      setSession(next);
       setStatus('signed-in');
+      setTab(initialTab());
+      void loadWorkspace(next.token);
     } catch (error) {
-      setAuthError(error instanceof Error ? error.message : 'Sign-in failed. Please try again.');
+      if (error instanceof ApiError && error.status === 0) {
+        setAuthError(
+          'Cannot reach the Arcivo API. Check that the server is running — or change the API URL in Settings.',
+        );
+      } else {
+        setAuthError(error instanceof Error ? error.message : 'Sign-in failed. Please try again.');
+      }
     } finally {
       setAuthBusy(false);
     }
   };
 
-  const capture = async () => {
-    if (tabInfo.id === undefined) return;
-    setCapturing(true);
-    setArchiveError(null);
-    try {
-      setTabPreview(await captureTabPreview(tabInfo.id, tabInfo.url));
-    } catch {
-      setArchiveError('Could not capture the visible tab. Reopen the popup or save the link without a screenshot.');
-    } finally {
-      setCapturing(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    setTabPreview('');
-    await signOut();
-    setSession(null);
-    setAuthError(null);
-    setStatus('signed-out');
-  };
-
-  const handleArchive = async () => {
-    if (!session) return;
-    const normalized = normalizeUrlInput(urlInput);
-
-    if (!isValidHttpUrl(normalized)) {
-      setArchiveError('Paste a valid http(s) link to archive it.');
-      return;
-    }
-
-    setLoading(true);
-    setArchiveError(null);
-
-    try {
-      const activeTabUrl = sameUrl(normalized, tabInfo.url) ? tabInfo.url : '';
-      const saved = await saveResource(session.token, {
-        kind: customKind || undefined,
-        title: customTitle.trim() || undefined,
-        url: normalized,
-        ...(tabPreview && normalized === tabInfo.url ? { tabPreview } : {}),
-        folderId: selectedFolder || undefined,
-        tags: tags
-          .split(',')
-          .map((tag) => tag.trim().toLowerCase())
-          .filter(Boolean)
-          .slice(0, 6),
-        ...(activeTabUrl && pageHints ? { pageMetadata: pageHints } : {}),
-      });
-      setSavedResource(saved);
-      // Only signal a change. Each workspace fetches its own authenticated data.
-      void notifyWorkspaces().catch(() => {});
-      setPreview((current) => ({
-        url: saved.url || normalized,
-        title: saved.title || current?.title || normalized,
-        description: saved.description ?? current?.description ?? '',
-        resourceType: saved.resourceType || current?.resourceType || 'ARTICLE',
-        kind: (saved.resourceType || current?.resourceType || 'ARTICLE').toLowerCase(),
-        thumbnailUrl: saved.thumbnailUrl ?? current?.thumbnailUrl ?? null,
-        faviconUrl: saved.faviconUrl ?? current?.faviconUrl ?? null,
-        siteName: saved.siteName ?? current?.siteName ?? null,
-        author: saved.author ?? current?.author ?? null,
-        durationMinutes: saved.durationMinutes ?? current?.durationMinutes ?? null,
-        readingMinutes: saved.readingMinutes ?? current?.readingMinutes ?? 5,
-        source: current?.source ?? 'save',
-      }));
-    } catch (error) {
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-        await handleUnauthorized();
+  const handleSaved = useCallback(
+    async (resource: SavedResource, queued: boolean, _collectionIds: string[]) => {
+      if (queued) {
+        void sendToBackground({ type: 'PENDING_QUEUE_CHANGED' });
         return;
       }
-      setArchiveError(error instanceof Error ? error.message : 'Could not archive this link.');
-    } finally {
-      setLoading(false);
-    }
-  };
+      void sendToBackground({ type: 'DATA_CHANGED' });
+      await reloadWorkspace();
+    },
+    [reloadWorkspace],
+  );
+
+  const handleFolderCreated = useCallback((folder: ExtensionFolder) => {
+    setFolders((current) =>
+      current.some((entry) => entry.id === folder.id) ? current : [...current, folder],
+    );
+    void sendToBackground({ type: 'DATA_CHANGED' });
+  }, []);
+
+  const openLibrary = useCallback((resourceId?: string) => {
+    setFocusResourceId(resourceId ?? null);
+    setTab('library');
+  }, []);
+
+  const openCollections = useCallback(() => {
+    setTab('collections');
+  }, []);
+
+  /* ---------------------------------------------------------------------- */
+  /* Loading & signed-out states                                             */
+  /* ---------------------------------------------------------------------- */
 
   if (status === 'loading') {
     return (
-      <div className="flex min-h-[320px] w-[360px] items-center justify-center bg-brand-ink-900 text-brand-ink-300">
-        <div className="flex flex-col items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-berry-600 text-white shadow-lg shadow-brand-berry-600/30">
-            <Bookmark className="h-6 w-6" />
-          </div>
-          <span className="flex items-center gap-2 text-[11px]">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking your session…
-          </span>
+      <div
+        className={cx(
+          'flex w-full flex-col items-center justify-center gap-3 bg-brand-ink-950 text-brand-ink-300',
+          fullMode ? 'h-screen' : 'h-[600px] w-[400px]',
+        )}
+      >
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-berry-600 to-brand-coral-500 text-white shadow-lg shadow-brand-berry-950/50">
+          <Bookmark className="h-6 w-6" aria-hidden="true" />
         </div>
+        <span className="flex items-center gap-2 text-[11px]">
+          <Spinner className="h-3.5 w-3.5" /> Checking your session…
+        </span>
       </div>
     );
   }
 
   if (status === 'signed-out' || !session) {
     return (
-      <LoginView
-        workspaceUrl={WORKSPACE_URL}
-        busy={authBusy}
-        error={authError}
-        onSubmit={(identifier, password) => void handleLogin(identifier, password)}
-      />
+      <div
+        className={cx(
+          'flex w-full flex-col items-center bg-brand-ink-950 text-brand-ink-50',
+          fullMode ? 'min-h-screen py-10' : 'min-h-[520px] w-[400px] justify-center py-4',
+        )}
+      >
+        <div className="w-full max-w-sm">
+          <LoginView
+            workspaceUrl={settings.workspaceUrl}
+            busy={authBusy}
+            error={authError}
+            onSubmit={(identifier, password) => void handleLogin(identifier, password)}
+          />
+          <div className="mt-1 flex items-center justify-center gap-2 px-5 text-[10px] text-brand-ink-400">
+            <button
+              type="button"
+              onClick={openOptionsPage}
+              className="inline-flex items-center gap-1 font-medium text-brand-ink-300 transition-colors hover:text-brand-coral-300"
+            >
+              <Settings className="h-3 w-3" aria-hidden="true" /> Connection settings
+            </button>
+            <span>·</span>
+            <span>{settings.apiBase.replace(/^https?:\/\//, '')}</span>
+          </div>
+        </div>
+      </div>
     );
   }
 
-  const PreviewIcon = kindIcon(customKind || preview?.kind || preview?.resourceType);
-  const activeTabSelected = Boolean(tabInfo.url && sameUrl(urlInput, tabInfo.url));
-  const artwork = tabPreview || (!imageFailed ? preview?.thumbnailUrl : null);
-  const metadataTitle =
-    customTitle.trim() || preview?.title ||
-    (previewLoading
-      ? 'Fetching link metadata…'
-      : activeTabSelected && tabInfo.title
-        ? tabInfo.title
-        : 'Paste any link to preview its metadata');
-  const duration =
-    preview?.durationMinutes && preview.durationMinutes > 0
-      ? durationLabel(preview.durationMinutes, preview.kind)
-      : null;
+  /* ---------------------------------------------------------------------- */
+  /* Signed-in shell                                                         */
+  /* ---------------------------------------------------------------------- */
 
   return (
-    <div className="flex max-h-[600px] w-[360px] flex-col space-y-3.5 overflow-y-auto bg-brand-ink-900 p-5 text-brand-ink-50">
-      {/* Extension Header */}
-      <div className="flex items-center justify-between border-b border-white/10 pb-3">
-        <div className="flex items-center gap-2">
-          <div className="rounded-lg border border-brand-berry-500/30 bg-brand-berry-600/30 p-1.5 text-brand-coral-400">
-            <Bookmark className="h-4 w-4" />
-          </div>
-          <div>
-            <h1 className="text-sm font-bold tracking-tight text-white">ARCIVO</h1>
-            <p className="max-w-[190px] truncate text-[10px] text-brand-ink-300">{session.user.email ?? '@' + session.user.username}</p>
+    <div
+      className={cx(
+        'flex w-full flex-col overflow-hidden bg-brand-ink-950 text-brand-ink-50',
+        fullMode ? 'h-screen' : 'h-[600px] w-[400px]',
+      )}
+    >
+      {/* Header */}
+      <header className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-brand-ink-900/60 px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-berry-600 to-brand-coral-500 text-white shadow-md shadow-brand-berry-950/50">
+            <Bookmark className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-[13px] font-extrabold leading-none tracking-tight text-white">
+              ARCIVO
+              <span className="rounded border border-white/10 bg-white/[0.04] px-1 py-0.5 text-[7.5px] font-semibold tracking-wide text-brand-ink-300">
+                v{EXTENSION_VERSION}
+              </span>
+            </p>
+            <p className="mt-1 max-w-[160px] truncate text-[9.5px] text-brand-ink-400">
+              {session.user.email ?? `@${session.user.username ?? 'account'}`}
+            </p>
           </div>
         </div>
-        <div className="flex items-center gap-1">
-          <span className="rounded-full border border-brand-sage-400/25 bg-brand-sage-400/10 px-2 py-0.5 font-mono text-[10px] text-brand-sage-300">
-            Synced
+        <div className="flex items-center gap-0.5">
+          <span
+            title={workspaceError ?? 'Connected to Arcivo'}
+            className={cx(
+              'mr-1 inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold',
+              workspaceError
+                ? 'border-brand-coral-400/30 bg-brand-coral-400/10 text-brand-coral-200'
+                : 'border-brand-sage-400/25 bg-brand-sage-400/10 text-brand-sage-200',
+            )}
+          >
+            {syncing ? (
+              <>
+                <Spinner className="h-2.5 w-2.5" /> Syncing
+              </>
+            ) : workspaceError ? (
+              <>
+                <WifiOff className="h-2.5 w-2.5" aria-hidden="true" /> Offline
+              </>
+            ) : (
+              <>
+                <span className="h-1.5 w-1.5 rounded-full bg-brand-sage-400" /> Synced
+              </>
+            )}
           </span>
           <button
-            onClick={() => void handleSignOut()}
-            title="Sign out"
-            aria-label="Sign out"
-            className="rounded-full p-1.5 text-brand-ink-300 transition-colors hover:bg-white/10 hover:text-brand-ink-50">
-            <LogOut className="h-3.5 w-3.5" />
+            type="button"
+            title="Refresh workspace data"
+            aria-label="Refresh workspace data"
+            disabled={syncing}
+            onClick={() => void reloadWorkspace()}
+            className="arcivo-icon-btn"
+          >
+            <RefreshCw className={cx('h-3.5 w-3.5', syncing && 'animate-spin')} aria-hidden="true" />
           </button>
-        </div>
-      </div>
-
-      {/* Account row */}
-      <div className="flex items-center gap-2">
-        {session.user.avatarUrl ? (
-          <img
-            src={session.user.avatarUrl}
-            alt={session.user.fullName}
-            referrerPolicy="no-referrer"
-            className="h-6 w-6 rounded-full object-cover"
-          />
-        ) : (
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-berry-600 text-[10px] font-semibold text-white">
-            {initials(session.user.fullName)}
-          </span>
-        )}
-        <span className="text-[11px] font-medium text-brand-ink-100">{session.user.fullName}</span>
-      </div>
-
-      {/* Link input */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <label
-            htmlFor="archive-link"
-            className="flex items-center gap-1.5 text-[11px] font-medium text-brand-ink-200">
-            <Link2 className="h-3.5 w-3.5 text-brand-coral-400" />
-            Link to archive
-          </label>
-          {tabInfo.url && !activeTabSelected && isValidHttpUrl(tabInfo.url) && (
+          {!fullMode && (
             <button
               type="button"
-              onClick={useCurrentTab}
-              className="text-[10px] font-semibold text-brand-coral-300 underline-offset-2 hover:underline">
-              Use current tab
+              title="Open full library window"
+              aria-label="Open full library window"
+              onClick={() => openExtensionWindow(tab === 'save' ? { tab: 'library' } : { tab })}
+              className="arcivo-icon-btn"
+            >
+              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           )}
+          <button
+            type="button"
+            title="Settings & account"
+            aria-label="Settings & account"
+            onClick={openOptionsPage}
+            className="arcivo-icon-btn"
+          >
+            <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
         </div>
-        <div className="relative">
-          <Globe className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-brand-ink-400" />
-          <input
-            id="archive-link"
-            disabled={capturing || loading}
-            type="text"
-            value={urlInput}
-            onChange={(event) => handleUrlChange(event.target.value)}
-            placeholder="Paste any link — video, song, post, book…"
-            className="w-full rounded-xl border border-brand-ink-400 bg-brand-ink-800 py-2 pl-8 pr-3 text-xs text-brand-ink-100 placeholder-brand-ink-300 focus:outline-none focus:ring-1 focus:ring-brand-coral-300"
-          />
-        </div>
-        <p className="text-[10px] leading-relaxed text-brand-ink-400">
-          Save Netflix titles, podcasts, courses, games and other web links.
-        </p>
-      </div>
+      </header>
 
-      {tabInfo.id !== undefined && normalizeUrlInput(urlInput) === tabInfo.url && isValidHttpUrl(tabInfo.url) && !savedResource && (
-        <button type="button" disabled={capturing || loading}
-          onClick={() => tabPreview ? setTabPreview('') : void capture()}
-          className="text-[11px] font-semibold text-brand-coral-300 hover:underline disabled:opacity-60">
-          {capturing ? 'Capturing…' : tabPreview ? 'Remove screenshot' : 'Use visible tab screenshot as preview'}
-        </button>
-      )}
-      {/* Metadata preview card */}
-      <div className="overflow-hidden rounded-xl border border-white/10 bg-white/5">
-        {artwork ? (
-          <div className="relative h-32 w-full overflow-hidden bg-brand-ink-800">
-            <img
-              src={artwork}
-              alt=""
-              referrerPolicy="no-referrer"
-              onError={() => setImageFailed(true)}
-              className="h-full w-full object-contain"
-            />
-            <span className="absolute left-2 top-2 rounded-md border border-white/20 bg-black/70 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-white">
-              {tabPreview ? 'Screenshot' : kindLabel(customKind || preview?.kind, preview?.resourceType)}
-            </span>
-          </div>
-        ) : null}
-        <div className="flex items-start gap-2.5 p-3">
-          {!artwork ? (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr from-brand-berry-600 to-brand-coral-500 text-white">
-              {previewLoading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <PreviewIcon className="h-4 w-4" />
-              )}
-            </span>
-          ) : null}
-          <div className="min-w-0 flex-1">
-            <p className="line-clamp-2 text-xs font-semibold leading-snug text-brand-ink-50">
-              {metadataTitle}
-            </p>
-            {(preview?.siteName || preview?.author || previewLoading) && (
-              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-brand-ink-300">
-                {previewLoading && (
-                  <span className="flex items-center gap-1 text-brand-ink-300">
-                    <Loader2 className="h-2.5 w-2.5 animate-spin" /> Fetching metadata…
-                  </span>
-                )}
-                {preview?.siteName && (
-                  <span className="flex items-center gap-1">
-                    {preview.faviconUrl && (
-                      <img
-                        src={preview.faviconUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        onError={(event) => {
-                          event.currentTarget.style.display = 'none';
-                        }}
-                        className="h-3 w-3 rounded-sm"
-                      />
-                    )}
-                    {preview.siteName}
-                  </span>
-                )}
-                {preview?.author && <span className="truncate">· {preview.author}</span>}
-              </div>
-            )}
-            {preview?.description && (
-              <p className="mt-1.5 line-clamp-2 text-[10px] leading-relaxed text-brand-ink-300">
-                {preview.description}
-              </p>
-            )}
-            {preview && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <span className="rounded-full border border-brand-sage-400/25 bg-brand-sage-400/10 px-1.5 py-0.5 text-[9px] font-medium text-brand-sage-300">
-                  {kindLabel(customKind || preview.kind, preview.resourceType)}
-                </span>
-                {duration && (
-                  <span className="rounded-full border border-brand-coral-400/25 bg-brand-coral-400/10 px-1.5 py-0.5 text-[9px] font-medium text-brand-coral-300">
-                    {duration}
-                  </span>
-                )}
-                {preview.source === 'page' && (
-                  <span className="flex items-center gap-1 text-[9px] text-brand-ink-400">
-                    <Sparkles className="h-2.5 w-2.5 text-brand-coral-400" /> Page metadata
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-        {preview?.duplicate && (
-          <p className="px-3 py-2 text-xs text-brand-coral-300" role="status">Already archived in {preview.duplicate.folder} · {preview.duplicate.title}</p>
-        )}
-        {previewError && (
-          <p className="border-t border-white/10 px-3 py-2 text-[10px] leading-relaxed text-brand-coral-300">
-            {previewError}
-          </p>
-        )}
-      </div>
-
-      {!savedResource && <div className="grid grid-cols-2 gap-2 text-[11px] text-brand-ink-100">
-        <label>Category
-          <select aria-label="Category" value={customKind} disabled={loading}
-            onChange={e => setCustomKind(e.target.value as Category | '')}
-            className="mt-1 w-full rounded-lg bg-brand-ink-800 p-2">
-            <option value="">Auto{preview ? ' · ' + kindLabel(preview.kind) : ''}</option>
-            {Object.entries(categories).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
-        </label>
-        <label>Title (optional)
-          <input value={customTitle} onChange={e => setCustomTitle(e.target.value)} maxLength={300}
-            disabled={loading} placeholder="Use page title" className="mt-1 w-full rounded-lg bg-brand-ink-800 p-2"/>
-        </label>
-      </div>}
-
-      {/* Destination Folder Selector */}
-      <div className="space-y-1.5">
-        <label className="flex items-center gap-1.5 text-[11px] font-medium text-brand-ink-200">
-          <Folder className="h-3.5 w-3.5 text-brand-coral-400" />
-          Save to Folder
-        </label>
-        <select
-          value={selectedFolder}
-          onChange={(event) => setSelectedFolder(event.target.value)}
-          disabled={foldersLoading || Boolean(foldersError) || folders.length === 0}
-          className="w-full rounded-xl border border-white/10 bg-brand-ink-800 px-3 py-2 text-xs text-brand-ink-100 focus:outline-none focus:ring-1 focus:ring-brand-berry-500 disabled:cursor-not-allowed disabled:opacity-60">
-          {foldersLoading && <option value="">Loading folders…</option>}
-          {!foldersLoading && foldersError && <option value="">Folders unavailable</option>}
-          {!foldersLoading && !foldersError && folders.length === 0 && <option value="">No folders yet</option>}
-          {folders.map((folder) => (
-            <option key={folder.id} value={folder.id}>
-              {folder.name}
-            </option>
-          ))}
-        </select>
-        {foldersError && (
-          <div className="flex items-center justify-between gap-2 text-[10px] text-brand-coral-300" role="status">
-            <span className="min-w-0 truncate">{foldersError}</span>
+      {/* Tabs */}
+      <nav
+        role="tablist"
+        aria-label="Arcivo extension sections"
+        className="grid grid-cols-3 gap-1 border-b border-white/[0.06] bg-brand-ink-900/40 px-3 py-2"
+      >
+        {TABS.map(({ key, label, icon: Icon }) => {
+          const active = tab === key;
+          return (
             <button
+              key={key}
               type="button"
-              onClick={() => session && void loadFolders(session.token)}
-              disabled={foldersLoading}
-              className="shrink-0 font-semibold underline underline-offset-2 hover:text-brand-coral-200 disabled:opacity-60">
-              {foldersLoading ? 'Retrying…' : 'Retry'}
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(key)}
+              className={cx(
+                'flex items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-colors',
+                active
+                  ? 'bg-white/[0.08] text-white shadow-sm shadow-black/20'
+                  : 'text-brand-ink-300 hover:bg-white/[0.04] hover:text-brand-ink-100',
+              )}
+            >
+              <Icon
+                className={cx('h-3.5 w-3.5', active ? 'text-brand-coral-300' : 'text-brand-ink-400')}
+                aria-hidden="true"
+              />
+              {label}
+              {key === 'collections' && collections.length > 0 && (
+                <span
+                  className={cx(
+                    'rounded-full px-1 text-[8.5px] font-bold tabular-nums',
+                    active
+                      ? 'bg-brand-berry-600 text-white'
+                      : 'bg-white/[0.06] text-brand-ink-300',
+                  )}
+                >
+                  {collections.length}
+                </span>
+              )}
             </button>
-          </div>
-        )}
-      </div>
+          );
+        })}
+      </nav>
 
-      {/* Tags Input */}
-      <div className="space-y-1.5">
-        <label className="flex items-center gap-1.5 text-[11px] font-medium text-brand-ink-200">
-          <Tag className="h-3.5 w-3.5 text-brand-coral-400" />
-          Tags (optional, comma separated)
-        </label>
-        <input
-          type="text"
-          value={tags}
-          onChange={(event) => setTags(event.target.value)}
-          placeholder="music, workout, inspiration"
-          className="w-full rounded-xl border border-brand-ink-400 bg-white/5 px-3 py-2 text-xs text-brand-ink-100 placeholder-brand-ink-300 focus:outline-none focus:ring-1 focus:ring-brand-coral-300"
-        />
-      </div>
-
-      {/* Save Action Button */}
-      {archiveError && (
-        <p className="rounded-lg border border-brand-berry-500/25 bg-brand-berry-500/10 px-2.5 py-1.5 text-[10px] leading-relaxed text-brand-coral-300">
-          {archiveError}
-        </p>
-      )}
-      {savedResource && (
-        <div className="flex items-start gap-2 rounded-xl border border-brand-sage-400/25 bg-brand-sage-400/10 px-3 py-2 text-[10px] leading-relaxed text-brand-sage-200">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <div className="min-w-0">
-            <p className="font-semibold text-white">Saved to Arcivo</p>
-            <p className="truncate text-brand-sage-200/90">
-              {savedResource.title} · metadata stored with your archive item
-            </p>
-          </div>
+      {workspaceError && (
+        <div className="px-4 pt-2.5">
+          <ErrorBanner
+            action={
+              <button
+                type="button"
+                onClick={() => void reloadWorkspace()}
+                className="font-semibold underline underline-offset-2 hover:text-white"
+              >
+                Retry
+              </button>
+            }
+          >
+            {workspaceError}
+          </ErrorBanner>
         </div>
       )}
-      <button
-        onClick={() => void handleArchive()}
-        disabled={capturing || loading || Boolean(savedResource || preview?.duplicate)}
-        className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-lg transition-all ${
-          savedResource
-            ? 'bg-brand-sage-700 text-white'
-            : 'bg-brand-berry-700 text-white shadow-brand-berry-600/30 enabled:hover:bg-brand-berry-800 disabled:bg-brand-ink-700 disabled:text-brand-ink-200'
-        }`}>
-        {savedResource ? (
-          <>
-            <Check className="h-4 w-4" /> Saved to Arcivo!
-          </>
-        ) : preview?.duplicate ? 'Already archived' : loading ? (
-          <>
-            <Loader2 className="h-4 w-4 animate-spin" /> Fetching metadata & archiving…
-          </>
-        ) : (
-          <>
-            <Bookmark className="h-4 w-4" /> Archive This Link
-          </>
-        )}
-      </button>
 
-      <div className="flex items-center justify-between border-t border-white/10 pt-2 text-[10px] text-brand-ink-400">
-        <span>Link + preview + source details</span>
-        <a
-          href={WORKSPACE_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center gap-1 text-[11px] text-brand-ink-300 transition-colors hover:text-brand-coral-300">
-          Open Workspace <ExternalLink className="h-3 w-3" />
-        </a>
-      </div>
+      {/* Active tab */}
+      <main className="flex min-h-0 flex-1 flex-col">
+        {tab === 'save' && (
+          <SaveTab
+            session={session}
+            settings={settings}
+            folders={folders}
+            tags={tags}
+            collections={collections}
+            tabInfo={tabInfo}
+            context={context}
+            workspaceUrl={settings.workspaceUrl}
+            initialUrl={initialUrl}
+            onUnauthorized={() => void handleUnauthorized()}
+            onSaved={(resource, queued, collectionIds) =>
+              void handleSaved(resource, queued, collectionIds)
+            }
+            onOpenLibrary={openLibrary}
+            onOpenCollections={openCollections}
+            onFolderCreated={handleFolderCreated}
+          />
+        )}
+        {tab === 'library' && (
+          <LibraryTab
+            session={session}
+            folders={folders}
+            tags={tags}
+            collections={collections}
+            focusResourceId={focusResourceId}
+            initialQuery={initialQuery}
+            onFocusConsumed={() => setFocusResourceId(null)}
+            onGoSave={() => setTab('save')}
+            onUnauthorized={() => void handleUnauthorized()}
+            onDataChanged={handleDataChanged}
+            onCollectionsChanged={handleDataChanged}
+          />
+        )}
+        {tab === 'collections' && (
+          <CollectionsTab
+            session={session}
+            collections={collections}
+            onUnauthorized={() => void handleUnauthorized()}
+            onCollectionsChanged={handleDataChanged}
+            onOpenResource={(resourceId) => openLibrary(resourceId)}
+            onGoLibrary={() => openLibrary()}
+          />
+        )}
+      </main>
     </div>
   );
 }
