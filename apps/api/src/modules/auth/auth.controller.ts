@@ -1,7 +1,9 @@
-import { Body, Controller, Get, HttpCode, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service.js';
 import { CurrentUser } from './current-user.decorator.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { CheckUsernameDto } from './dto/check-username.dto.js';
+import { DeleteAccountDto } from './dto/delete-account.dto.js';
 import { GoogleLoginDto } from './dto/google-login.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
@@ -17,6 +19,11 @@ export class AuthController {
   @Post('register')
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
+  }
+
+  @Get('username-availability')
+  checkUsername(@Query() query: CheckUsernameDto) {
+    return this.authService.checkUsername(query.username);
   }
 
   @HttpCode(200)
@@ -54,6 +61,20 @@ export class AuthController {
   @Patch('password')
   changePassword(@CurrentUser() user: AuthRequestUser, @Body() dto: ChangePasswordDto) {
     return this.authService.changePassword(user.id, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(200)
+  @Post('delete-account')
+  requestAccountDeletion(@CurrentUser() user: AuthRequestUser, @Body() dto: DeleteAccountDto) {
+    return this.authService.requestAccountDeletion(user.id, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(200)
+  @Post('cancel-deletion')
+  cancelAccountDeletion(@CurrentUser() user: AuthRequestUser) {
+    return this.authService.cancelAccountDeletion(user.id);
   }
 
   @UseGuards(JwtAuthGuard)

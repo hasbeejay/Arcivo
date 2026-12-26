@@ -25,15 +25,6 @@ const themes = [
   { id: 'dark', label: 'Dark', icon: Moon, sample: '#303d4d' },
 ] as const;
 
-const wallpaperSwatches = {
-  aurora: 'linear-gradient(130deg, #96b49e, #ffceab 55%, #ff847c)',
-  sage: 'linear-gradient(130deg, #d8e8d9, #96b49e)',
-  sunset: 'linear-gradient(130deg, #ffceab, #ff847c)',
-  dusk: 'linear-gradient(130deg, #4d786c, #2a363b)',
-  rose: 'linear-gradient(130deg, #f8d9dc, #e84a5f)',
-  paper: 'linear-gradient(130deg, #fffaf3, #e9ddc9)',
-};
-
 const selected = 'border-app-accent/60 bg-app-accent/5 ring-1 ring-app-accent/20';
 const idle = 'border-app-border/15 hover:border-app-accent/45';
 
@@ -156,11 +147,11 @@ export function AppearanceSettings({
 
       <Panel>
         <SectionTitle icon={Image} title="Wallpaper" />
-        <div className="mt-3 grid grid-cols-2 gap-2 min-[470px]:grid-cols-3">
+        <div className="mt-3 grid grid-cols-2 gap-2">
           {wallpapers.map(item => (
             <button type="button" key={item.id} aria-pressed={wallpaper === item.id} onClick={() => onWallpaperChange(item.id)}
               className={`rounded-lg border p-1.5 text-left ${wallpaper === item.id ? selected : idle}`}>
-              <span className="block h-9 rounded-md" style={{ background: wallpaperSwatches[item.id] }} />
+              <img src={item.image} alt="" className="aspect-video w-full rounded-md object-cover" />
               <span className="mt-1 flex items-center justify-between text-xs font-medium text-app-text">{item.name}{wallpaper === item.id && <Check size={12} className="text-app-accent" />}</span>
             </button>
           ))}

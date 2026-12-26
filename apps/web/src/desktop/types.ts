@@ -32,7 +32,7 @@ export interface DesktopWindowState {
   finderKey: number;
 }
 
-export const MENUBAR_HEIGHT = 30;
+export const MENUBAR_HEIGHT = 40;
 export const DOCK_HEIGHT = 86;
 export const WINDOW_MARGIN = 12;
 

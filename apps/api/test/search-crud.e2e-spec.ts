@@ -13,7 +13,7 @@ describe('Search, filters, tags, collections and favorites (e2e)', () => {
   const stamp = Date.now();
   const username = `e2e_search_${stamp}`;
   const otherUsername = username + '_b';
-  const password = 'SuperSecret123';
+  const password = 'SuperSecret123!';
 
   let token = '';
   let otherToken = '';
@@ -47,13 +47,13 @@ describe('Search, filters, tags, collections and favorites (e2e)', () => {
 
     const first = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send({ username, password })
+      .send({ username, password, age: 21, occupation: 'Student' })
       .expect(201);
     token = first.body.accessToken;
 
     const second = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send({ username: otherUsername, password })
+      .send({ username: otherUsername, password, age: 21, occupation: 'Student' })
       .expect(201);
     otherToken = second.body.accessToken;
 

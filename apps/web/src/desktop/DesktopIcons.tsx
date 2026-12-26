@@ -6,14 +6,11 @@ import type { FinderLocation } from './types';
 interface DesktopIconsProps {
   showWidgets: boolean;
   folders: WorkspaceFolder[];
-  counts: { all: number; liked: number; recent: number; notes: number };
   folderCounts: Record<string, number>;
   layoutCommand?: { kind: 'sort' | 'reset'; seq: number } | null;
   onOpenFinder: (location: FinderLocation) => void;
-  onOpenNotes: () => void;
   onMoveResource: (resourceId: string, folderId: string) => void;
   onDesktopContextMenu: (event: React.MouseEvent) => void;
-  onSummarizeFolder: (folder: WorkspaceFolder) => void;
   onFolderContextMenu: (folder: WorkspaceFolder, event: React.MouseEvent) => void;
 }
 
@@ -131,15 +128,12 @@ function buildGridPositions(
 export function DesktopIcons({
   showWidgets,
   folders,
-  counts,
   folderCounts,
   layoutCommand,
   onOpenFinder,
-  onOpenNotes,
   onMoveResource,
   onDesktopContextMenu,
   onFolderContextMenu,
-  onSummarizeFolder,
 }: DesktopIconsProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -161,66 +155,36 @@ export function DesktopIcons({
   const frameRef = useRef(0);
   const suppressClickRef = useRef(false);
 
-  // Give a second click, drag or menu gesture time to cancel before sharing a folder.
-  const summaryTimer = useRef<number>();
-  const cancelSummary = useCallback(() => {
-    window.clearTimeout(summaryTimer.current);
-    summaryTimer.current = undefined;
-  }, []);
-  useEffect(() => {
-    window.addEventListener('pointerdown', cancelSummary, true);
-    window.addEventListener('keydown', cancelSummary, true);
-    window.addEventListener('blur', cancelSummary);
-    return () => {
-      cancelSummary();
-      window.removeEventListener('pointerdown', cancelSummary, true);
-      window.removeEventListener('keydown', cancelSummary, true);
-      window.removeEventListener('blur', cancelSummary);
-    };
-  }, [cancelSummary]);
-
   const items: DesktopItem[] = useMemo(
-    () => [
-      {
-        id: 'smart-all',
-        label: 'All Saves',
-        count: counts.all,
-        icon: 'finder',
-        open: () => onOpenFinder({ type: 'smart', id: 'all' }),
-      },
-      {
-        id: 'smart-liked',
-        label: 'Liked',
-        count: counts.liked,
-        icon: 'liked',
-        open: () => onOpenFinder({ type: 'smart', id: 'liked' }),
-      },
-      {
-        id: 'smart-recent',
-        label: 'Recent',
-        count: counts.recent,
-        icon: 'recent',
-        open: () => onOpenFinder({ type: 'smart', id: 'recent' }),
-      },
-      {
-        id: 'smart-notes',
-        label: 'Notes',
-        count: counts.notes,
-        icon: 'notes',
-        open: onOpenNotes,
-      },
-      ...folders.map<DesktopItem>((folder) => ({
+    () =>
+      folders.map<DesktopItem>((folder) => ({
         id: `folder-${folder.id}`,
         label: folder.name,
         count: folderCounts[folder.id] ?? 0,
         folderColor: folder.color,
         open: () => onOpenFinder({ type: 'folder', id: folder.id }),
       })),
-    ],
-    [counts, folderCounts, folders, onOpenFinder, onOpenNotes],
+    [folderCounts, folders, onOpenFinder],
   );
 
   const visibleItems = items;
+
+  // Drop persisted positions for items that no longer exist, such as old built-in smart folders.
+  useEffect(() => {
+    setPositions((current) => {
+      const validIds = new Set(items.map((item) => item.id));
+      const next = Object.fromEntries(
+        Object.entries(current).filter(([id]) => validIds.has(id)),
+      );
+      if (Object.keys(next).length === Object.keys(current).length) return current;
+      persistPositions(next);
+      if (Object.keys(next).length === 0 && layoutMode === 'custom') {
+        setLayoutMode('default');
+        persistSortedLayout(false);
+      }
+      return next;
+    });
+  }, [items, layoutMode]);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -388,6 +352,7 @@ export function DesktopIcons({
   return (
     <div
       ref={containerRef}
+      data-desktop-surface
       aria-label="Desktop items"
       style={showWidgets ? { left: 'calc(var(--widget-width) + 32px)' } : undefined}
       onClick={(event) => {
@@ -410,20 +375,12 @@ export function DesktopIcons({
             key={item.id}
             type="button"
             onPointerDown={(event) => beginDrag(event, item, position)}
-            onClick={(event) => {
-              cancelSummary();
-              if (!folderMatch || suppressClickRef.current || event.detail > 1 ||
-                  event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-              summaryTimer.current = window.setTimeout(() => onSummarizeFolder(folderMatch), 450);
-            }}
             onDoubleClick={() => {
-              cancelSummary();
               if (!suppressClickRef.current) item.open();
             }}
             onContextMenu={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              cancelSummary();
               setSelected(item.id);
               if (folderMatch) {
                 onFolderContextMenu(folderMatch, event);

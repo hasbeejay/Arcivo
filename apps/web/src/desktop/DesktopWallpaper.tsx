@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import type { DesktopPreferences, WallpaperId } from '../hooks/useAppearance';
+import { wallpapers, type DesktopPreferences, type WallpaperId } from '../hooks/useAppearance';
 
 interface Wallpaper {
   id: WallpaperId;
@@ -11,20 +11,12 @@ function WallpaperLayer({ id, image }: Wallpaper) {
     <div
       data-wallpaper={id}
       style={image ? { backgroundImage: `url("${image}")` } : undefined}
-      className="desktop-wallpaper absolute inset-0">
-      {id === 'aurora' && (
-        <>
-          <span className="desktop-orb desktop-orb-sage" />
-          <span className="desktop-orb desktop-orb-cream" />
-          <span className="desktop-orb desktop-orb-coral" />
-        </>
-      )}
-    </div>
+      className="desktop-wallpaper absolute inset-0" />
   );
 }
 
 export function DesktopWallpaper({ id, image, showGrid, wallpaperFit }: Wallpaper & Pick<DesktopPreferences, 'showGrid' | 'wallpaperFit'>) {
-  const currentImage = id === 'custom' ? image : null;
+  const currentImage = id === 'custom' ? image : wallpapers.find(item => item.id === id)?.image ?? wallpapers[0].image;
   const previous = useRef<Wallpaper>({ id, image: currentImage });
   const sequence = useRef(0);
   const [outgoing, setOutgoing] = useState<{ wallpaper: Wallpaper; key: number } | null>(null);

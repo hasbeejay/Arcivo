@@ -233,7 +233,8 @@
 .friday-answer ul { list-style:disc }
 .friday-answer ol { list-style:decimal }
 .friday-answer :is(ul,ol) { padding-left:1.5em; margin-block:6px }
-.friday-answer li { margin-bottom:4px }
+.friday-answer li { margin-block: 7px; padding-left: 3px }
+.friday-answer strong { font-weight: 800; color: rgb(var(--app-text)) }
 .friday-answer li::marker { color:#9986e9 }
 .friday-answer code { font-size:.93em; background:rgb(var(--app-border)/.07); border-radius:5px; padding:2px 4px }
 .friday-answer pre { overflow:auto; padding:12px; border-radius:12px; background:rgb(var(--app-border)/.06) }

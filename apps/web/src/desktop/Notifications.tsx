@@ -1,6 +1,10 @@
 import { useState, useEffect, useId, useRef, forwardRef, useImperativeHandle } from 'react';
 import { Bell, CheckCircle2, AlertCircle, Moon, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { dailyReminders, reminderCandidates, type ReminderKind, type Visits } from './reminders';
+import type { WorkspaceResource } from '../data/workspace';
+import type { WorkspaceNote } from '../lib/notes';
+import { MENUBAR_HEIGHT } from './types';
 
 type Notice = {
   id: string;
@@ -10,17 +14,17 @@ type Notice = {
   at: number;
   target?: string;
   read: boolean;
+  kind?: ReminderKind;
 };
 export type Notify = (title: string, body: string, tone?: Notice['tone'], target?: string) => void;
-type History = { quiet: boolean; list: Notice[] };
+type History = { quiet: boolean; list: Notice[]; visits?: Visits; suggested?: Visits };
 function restore(key: string): History {
   try {
     const data = JSON.parse(localStorage.getItem(key) || 'null');
     if (
       Array.isArray(data?.list) &&
       data.list.every(
-        (n: Notice) =>
-          typeof n?.title === 'string' && typeof n.body === 'string' && Number.isFinite(n.at),
+        (n: Notice) => typeof n?.title === 'string' && typeof n.body === 'string' && Number.isFinite(n.at),
       )
     )
       return data;
@@ -37,13 +41,81 @@ export const Notifications = forwardRef<
     close: () => void;
     badge: (n: number) => void;
     visit: (id: string) => void;
-    exists: (id: string) => boolean;
+    resources: WorkspaceResource[];
+    notes: WorkspaceNote[];
+    now: number;
+    laterIds: Set<string>;
+    ready: boolean;
+    viewedSave: string | null;
+    viewedNote?: string;
+    openNote: (id: string) => void;
   }
->(function Notifications({ account, open, close, badge, visit, exists }, ref) {
+>(function Notifications(
+  {
+    account,
+    open,
+    close,
+    badge,
+    visit,
+    resources,
+    notes,
+    now,
+    laterIds,
+    ready,
+    viewedSave,
+    viewedNote,
+    openNote,
+  },
+  ref,
+) {
   const key = 'arcivo.activity.v2.' + account;
   const instance = useId();
   const counter = useRef(0);
-  const [{ quiet, list }, set] = useState(() => restore(key));
+  const [history, set] = useState(() => restore(key));
+  const { quiet, list } = history;
+  function recordVisit(id: string) {
+    set((prev) => ({ ...prev, visits: { ...prev.visits, [id]: Date.now() } }));
+  }
+  useEffect(() => {
+    if (viewedSave) recordVisit(viewedSave);
+  }, [viewedSave]);
+  useEffect(() => {
+    if (viewedNote) recordVisit('note:' + viewedNote);
+  }, [viewedNote]);
+  useEffect(() => {
+    function follow(e: MouseEvent) {
+      if (e.type === 'auxclick' && e.button !== 1) return;
+      const link = e.target instanceof Element && e.target.closest('a[href]');
+      if (!link) return;
+      const save = resources.find((r) => r.url === link.getAttribute('href'));
+      if (save) recordVisit(save.id);
+    }
+    document.addEventListener('click', follow, true);
+    document.addEventListener('auxclick', follow, true);
+    return () => {
+      document.removeEventListener('click', follow, true);
+      document.removeEventListener('auxclick', follow, true);
+    };
+  }, [resources]);
+
+  useEffect(() => {
+    if (!account || !ready) return;
+    set((prev) => {
+      const candidates = reminderCandidates(resources, notes, prev.visits ?? {}, now, laterIds);
+      const suggested = { ...prev.suggested };
+      const existing = prev.list.filter(
+        (n) =>
+          !n.kind ||
+          (now - n.at < 86400000 && candidates.some((r) => r.target === n.target && r.kind === n.kind)),
+      );
+      const additions = dailyReminders(candidates, suggested, now).map((r) => {
+        suggested[r.kind] = suggested[r.target] = now;
+        return { ...r, id: r.kind + ':' + now, at: now, read: open, tone: 'success' as const };
+      });
+      if (!additions.length && existing.length === prev.list.length) return prev;
+      return { ...prev, suggested, list: [...additions, ...existing].slice(0, 50) };
+    });
+  }, [account, ready, resources, notes, history.visits, now, laterIds, open]);
   const [banner, show] = useState<Notice | null>(null);
   const panel = useRef<HTMLElement>(null);
   const dismiss = () => show(null);
@@ -68,11 +140,11 @@ export const Notifications = forwardRef<
   useEffect(() => {
     badge(list.filter((n) => !n.read).length);
     try {
-      if (account) localStorage.setItem(key, JSON.stringify({ quiet, list }));
+      if (account) localStorage.setItem(key, JSON.stringify(history));
     } catch {
       /* Keep history in memory. */
     }
-  }, [list, quiet, key, account, badge]);
+  }, [history, list, key, account, badge]);
   useEffect(() => {
     if (!banner) return;
     const timer = window.setTimeout(dismiss, 4500);
@@ -85,8 +157,11 @@ export const Notifications = forwardRef<
     panel.current?.focus();
   }, [open]);
   function card(n: Notice, floating = false) {
-    const active = n.target && exists(n.target);
-    const Icon = n.tone === 'error' ? AlertCircle : CheckCircle2;
+    const noteId = n.kind === 'note' ? n.target?.slice(5) : undefined;
+    const active = noteId
+      ? notes.some((note) => note.id === noteId)
+      : resources.some((r) => r.id === n.target);
+    const Icon = n.kind ? Bell : n.tone === 'error' ? AlertCircle : CheckCircle2;
     return (
       <div
         key={n.id}
@@ -107,7 +182,8 @@ export const Notifications = forwardRef<
             if (n.target) {
               dismiss();
               close();
-              visit(n.target);
+              if (noteId) openNote(noteId);
+              else visit(n.target);
               set((s) => ({
                 ...s,
                 list: s.list.map((i) => (i.id === n.id ? { ...i, read: true } : i)),
@@ -161,7 +237,8 @@ export const Notifications = forwardRef<
         {open && (
           <motion.div
             key="center"
-            className="fixed inset-x-0 bottom-0 top-[30px] z-[75] bg-black/10"
+            className="fixed inset-x-0 bottom-0 z-[75] bg-black/10"
+            style={{ top: MENUBAR_HEIGHT }}
             onPointerDown={(e) => {
               if (e.target === e.currentTarget) close();
             }}

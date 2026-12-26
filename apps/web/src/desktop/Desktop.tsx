@@ -1,3 +1,4 @@
+import { isLater } from './reminders';
 import { FolderPicker, FolderStyles } from './FolderIcons';
 import type { FolderStyle } from '../hooks/useAppearance';
 import { DesktopWidgets } from './DesktopWidgets';
@@ -66,14 +67,16 @@ import { MenuBar } from './MenuBar';
 import { DesktopIcons } from './DesktopIcons';
 import { DesktopWallpaper } from './DesktopWallpaper';
 import { FolderGlyph } from './AppIcon';
-import { matchesWorkspaceShortcut } from './shortcuts';
+import { matchesSpotlightShortcut, matchesWorkspaceShortcut } from './shortcuts';
 import { Spotlight } from './Spotlight';
 import { SettingsWindow, type SettingsTab } from './SettingsWindow';
 import { NotesWindow } from './NotesWindow';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import type { FinderLocation } from './types';
 
-import {Notifications, type Notify} from './Notifications';
+import { Notifications, type Notify } from './Notifications';
+import { AccountDeletionPrompt } from './AccountDeletionPrompt';
+import { WelcomeTour } from './WelcomeTour';
 
 export default function Desktop() {
   const { theme, isDark, setTheme, toggleTheme } = useTheme();
@@ -84,6 +87,11 @@ export default function Desktop() {
   const logout = useAuthStore((state) => state.logout);
   const updateProfile = useAuthStore((state) => state.updateProfile);
   const changePassword = useAuthStore((state) => state.changePassword);
+  const requestAccountDeletion = useAuthStore((state) => state.requestAccountDeletion);
+  const cancelAccountDeletion = useAuthStore((state) => state.cancelAccountDeletion);
+  const welcomePending = useAuthStore((state) => state.welcomePending);
+  const dismissWelcome = useAuthStore((state) => state.dismissWelcome);
+  const deletionPending = Boolean(user?.deletionScheduledFor);
 
   const [resources, setResources] = useState<WorkspaceResource[]>([]);
   const [folders, setFolders] = useState<WorkspaceFolder[]>([]);
@@ -95,6 +103,13 @@ export default function Desktop() {
     const resourceIds = matchingIds(c.rules, resources, tags);
     return { ...c, resourceIds, count: resourceIds.length };
   }), [storedCollections, resources, tags]);
+  const laterIds = useMemo(() => {
+    const folderIds = new Set(folders.filter(f => isLater(f.name)).map(f => f.id));
+    return new Set([
+      ...resources.filter(r => folderIds.has(r.folderId)).map(r => r.id),
+      ...collections.filter(c => isLater(c.name)).flatMap(c => c.resourceIds),
+    ]);
+  }, [folders, resources, collections]);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -239,6 +254,10 @@ export default function Desktop() {
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
+      if (deletionPending || welcomePending) {
+        if (deletionPending && event.key === 'Escape') event.preventDefault();
+        return;
+      }
       if (dialog) {
         if (event.key === 'Escape' && !dialogBusy) setDialog(null);
         return;
@@ -257,15 +276,12 @@ export default function Desktop() {
           return;
         }
       }
-      const mod = event.metaKey || event.ctrlKey;
-      if (!mod) return;
-
-      if (event.key.toLowerCase() === 'k' || event.code === 'Space') {
+      if (matchesSpotlightShortcut(event)) {
         event.preventDefault();
         setSpotlightOpen((open) => !open);
         return;
       }
-      if (event.key === ',') {
+      if ((event.metaKey || event.ctrlKey) && event.key === ',') {
         event.preventDefault();
         openSettings();
         return;
@@ -274,7 +290,7 @@ export default function Desktop() {
 
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [activeId, center, close, collectionMenu, desktopMenu, dialog, dialogBusy, focusedWindowId, folderMenu, openSave, openSettings, saveOpen, spotlightOpen, tool]);
+  }, [activeId, center, close, collectionMenu, deletionPending, desktopMenu, dialog, dialogBusy, focusedWindowId, folderMenu, openSave, openSettings, saveOpen, spotlightOpen, tool, welcomePending]);
 
   const folderCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -849,7 +865,7 @@ export default function Desktop() {
       openNote={openFinderNote} favorite={handleToggleFavorite}>
     <OverviewStage windows={windows} active={focusedWindowId} restore={restore}
       blocked={!!(activeId || saveOpen || spotlightOpen || dialog || tool || center ||
-        desktopMenu || folderMenu || collectionMenu)}>
+        desktopMenu || folderMenu || collectionMenu || deletionPending || welcomePending)}>
       <DesktopWallpaper id={wallpaper} image={customWallpaper} showGrid={preferences.showGrid} wallpaperFit={preferences.wallpaperFit} />
 
       <MenuBar
@@ -885,13 +901,10 @@ export default function Desktop() {
         <DesktopIcons
           showWidgets={showWidgets}
           folders={folders}
-          counts={counts}
           folderCounts={folderCounts}
           layoutCommand={layoutCommand}
           onOpenFinder={openNewFinder}
-          onOpenNotes={openNotes}
           onMoveResource={(resourceId, folderId) => void handleMoveResource(resourceId, folderId)}
-          onSummarizeFolder={summarizeFolder}
           onDesktopContextMenu={handleDesktopContextMenu}
           onFolderContextMenu={handleFolderContextMenu}
         />
@@ -980,6 +993,8 @@ export default function Desktop() {
                   onCustomWallpaperChange={setCustomWallpaper}
                   onUpdateProfile={updateProfile}
                   onChangePassword={changePassword}
+                  onDeleteAccount={requestAccountDeletion}
+                  onCancelAccountDeletion={cancelAccountDeletion}
                   onThemeChange={setTheme}
                   onLogout={logout}
                   onRefresh={refresh}
@@ -1188,6 +1203,27 @@ export default function Desktop() {
         )}
       </AnimatePresence>
 
+      <AnimatePresence>
+        {deletionPending && (
+          <AccountDeletionPrompt
+            key="account-deletion-prompt"
+            deadline={user?.deletionScheduledFor}
+            onCancelDeletion={cancelAccountDeletion}
+            onLogout={logout}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {!deletionPending && welcomePending && (
+          <WelcomeTour
+            key="welcome-tour"
+            name={user?.fullName}
+            onDone={dismissWelcome}
+          />
+        )}
+      </AnimatePresence>
+
       <ResourceDrawer
         confirmDelete={selection?.confirmDelete}
         library={resources}
@@ -1241,7 +1277,11 @@ export default function Desktop() {
 
       <Notifications key={user?.id} account={user?.id ?? ''} ref={notices} badge={setBadge}
         open={center} close={() => setCenter(false)} visit={setActiveId}
-        exists={id => resources.some(r => r.id === id)} />
+        resources={resources} notes={notebook.notes} now={now} laterIds={laterIds}
+        ready={loadState === 'ready' && !notebook.loading && !notebook.loadError}
+        viewedSave={selection?.confirmDelete ? null : activeId}
+        viewedNote={activeWindow?.app === 'notes' ? notebook.selected?.id : undefined}
+        openNote={openFinderNote} />
 
       {!preferences.widgets.archive && <div className="pointer-events-none absolute bottom-24 left-4 z-0 hidden items-center gap-1.5 rounded-md bg-app-panel px-2 py-1 text-[10px] font-semibold text-app-muted lg:flex">
         <Sparkles className="h-3 w-3" />
@@ -1249,7 +1289,7 @@ export default function Desktop() {
       </div>}
 
       {loadState === 'error' && (
-        <div className="pointer-events-none absolute left-4 top-12 z-20 flex max-w-xs items-start gap-2 rounded-xl border border-brand-berry-500/25 bg-app-panel/90 px-2.5 py-2 text-[10.5px] text-app-muted shadow-lg backdrop-blur-xl">
+        <div className="pointer-events-none absolute left-4 top-14 z-20 flex max-w-xs items-start gap-2 rounded-xl border border-brand-berry-500/25 bg-app-panel/90 px-2.5 py-2 text-[10.5px] text-app-muted shadow-lg backdrop-blur-xl">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-app-danger" />
           <span>
             <strong className="block font-semibold text-app-text">Archive sync paused</strong>

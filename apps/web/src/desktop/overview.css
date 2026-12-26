@@ -1,9 +1,8 @@
-/* Spread the travel across the few frames available on a 60 Hz display. */
+/* Move on the compositor and decelerate as previews reach their tiles. */
 .overview-stage {
-  --overview-time: 60ms;
-  --overview-curve: cubic-bezier(.28, .14, .44, 1);
+  --overview-time: 245ms;
+  --overview-curve: cubic-bezier(.22, .68, .27, 1);
 }
-.overview-stage[data-overview] { --overview-time: 75ms; }
 .overview-shade {
   position: absolute;
   inset: 0;
@@ -18,9 +17,9 @@
   pointer-events: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  background: rgb(var(--app-panel));
+  background-color: rgb(var(--app-panel));
   box-shadow: 0 8px 22px #08102344;
-  transition: transform var(--overview-time) var(--overview-curve);
+  transition: transform 300ms var(--overview-curve);
 }
 [data-overview] .arcivo-dock, [data-overview] > header { opacity: 0; pointer-events:none; }
 .window-overview {
@@ -83,14 +82,14 @@
 .overview-caption small { font-size: 10px; color: #ccd2e0; }
 .overview-target:is(:hover,:focus-visible) .overview-caption { background: #235bb9; }
 @media (prefers-reduced-motion: no-preference) {
-  .overview-shade, .overview-stage > .glass-panel, .overview-stage > .arcivo-dock {
+  .overview-shade, .overview-stage > header, .overview-stage > .arcivo-dock {
     transition: opacity var(--overview-time) var(--overview-curve);
   }
   /* Hidden windows should appear in their tile without flashing at desktop size. */
   [data-overview] .desktop-window:is([data-minimized], [data-backgrounded]) {
-    animation: reveal-window var(--overview-time) ease-in both;
+    animation: reveal-window 165ms 45ms ease-out both;
   }
-  .overview-target { animation: reveal-window 50ms 25ms ease-out both; }
+  .overview-target { animation: reveal-window 115ms 170ms ease-out both; }
   .overview-title { animation: reveal-window var(--overview-time) var(--overview-curve); }
   .overview-caption { transition: background-color 80ms ease; }
   @keyframes reveal-window { from { opacity: 0; } to { opacity: 1; } }
