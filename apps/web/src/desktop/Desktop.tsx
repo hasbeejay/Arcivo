@@ -1,3 +1,4 @@
+import { isLater } from './reminders';
 import { FolderPicker, FolderStyles } from './FolderIcons';
 import type { FolderStyle } from '../hooks/useAppearance';
 import { DesktopWidgets } from './DesktopWidgets';
@@ -102,6 +103,13 @@ export default function Desktop() {
     const resourceIds = matchingIds(c.rules, resources, tags);
     return { ...c, resourceIds, count: resourceIds.length };
   }), [storedCollections, resources, tags]);
+  const laterIds = useMemo(() => {
+    const folderIds = new Set(folders.filter(f => isLater(f.name)).map(f => f.id));
+    return new Set([
+      ...resources.filter(r => folderIds.has(r.folderId)).map(r => r.id),
+      ...collections.filter(c => isLater(c.name)).flatMap(c => c.resourceIds),
+    ]);
+  }, [folders, resources, collections]);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -897,7 +905,6 @@ export default function Desktop() {
           layoutCommand={layoutCommand}
           onOpenFinder={openNewFinder}
           onMoveResource={(resourceId, folderId) => void handleMoveResource(resourceId, folderId)}
-          onSummarizeFolder={summarizeFolder}
           onDesktopContextMenu={handleDesktopContextMenu}
           onFolderContextMenu={handleFolderContextMenu}
         />
@@ -1270,7 +1277,11 @@ export default function Desktop() {
 
       <Notifications key={user?.id} account={user?.id ?? ''} ref={notices} badge={setBadge}
         open={center} close={() => setCenter(false)} visit={setActiveId}
-        exists={id => resources.some(r => r.id === id)} />
+        resources={resources} notes={notebook.notes} now={now} laterIds={laterIds}
+        ready={loadState === 'ready' && !notebook.loading && !notebook.loadError}
+        viewedSave={selection?.confirmDelete ? null : activeId}
+        viewedNote={activeWindow?.app === 'notes' ? notebook.selected?.id : undefined}
+        openNote={openFinderNote} />
 
       {!preferences.widgets.archive && <div className="pointer-events-none absolute bottom-24 left-4 z-0 hidden items-center gap-1.5 rounded-md bg-app-panel px-2 py-1 text-[10px] font-semibold text-app-muted lg:flex">
         <Sparkles className="h-3 w-3" />
